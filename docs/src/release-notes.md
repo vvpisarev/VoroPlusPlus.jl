@@ -1,6 +1,6 @@
 # Version history
 
-## Planned for Version 0.2.1
+## Version 0.2.1
 
 - New `Particle(::Container, ::CxxParticleInfo)` and
   `Particle(::ContainerPoly, ::CxxParticleInfo)` constructors, so typed particle info
