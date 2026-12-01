@@ -54,6 +54,8 @@ VoroPlusPlus.UnspecifiedOrder
 bounding_box
 
 periodicity
+
+max_radius
 ```
 
 ## Adding particles to the tessellation

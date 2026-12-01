@@ -21,7 +21,7 @@ module VoroPlusPlus
 
     export voronoi_tessellation
     export bounding_box, periodicity, ordering
-    # export max_radius
+    export max_radius
     export add_point!
     export isinside
     export read_particles, read_polydisperse_particles, read_particles!

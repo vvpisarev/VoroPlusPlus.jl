@@ -282,13 +282,17 @@ function __add_point!(
     return con
 end
 
-# TODO: Uncomment in v0.2.2 because the compat on JLL is locked for 0.2.1
-# """
-#     max_radius(con::Union{Tessellation,AbstractContainer})
+"""
+    max_radius(con::Union{Tessellation,AbstractContainer})
 
-# Return the maximum particle radius in the tessellation.
-# """
-# max_radius(con::Union{Tessellation,AbstractContainer}) = __cxxwrap_max_radius(__raw(con))
+Return the maximum particle radius in the tessellation.
+
+Monodisperse `Container` particles carry no radius, so for them this returns the fixed
+    compatibility value `0.5`. Use `ContainerPoly` when a real maximum radius is needed.
+    The triclinic `container_periodic*` classes have no `max_radius` upstream; they are not
+    wrapped by this package.
+"""
+max_radius(con::Union{Tessellation,AbstractContainer}) = __cxxwrap_max_radius(__raw(con))
 
 """
     bounding_box(con::Union{Container,ContainerPoly})

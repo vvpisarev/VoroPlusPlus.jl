@@ -1,5 +1,11 @@
 # Version history
 
+## Version 0.2.2
+
+- `max_radius` is now exported: it reports the real maximum particle radius for
+  `ContainerPoly` and the fixed compatibility value `0.5` for monodisperse `Container`.
+- `voropp_wrapper_jll` compat bound bumped to `0.3.1`.
+
 ## Version 0.2.1
 
 - New `Particle(::Container, ::CxxParticleInfo)` and
@@ -25,7 +31,7 @@
   All four `compute_ghost_cell!` methods are now guarded by `isinside` and mark the
   cell invalid. Behavior change: out-of-bounds ghost queries are no longer wrapped
   to their periodic image.
-- `isvalid` now extends `Base.isvalid` rather than shadowing it within project's namespace.
+- `isvalid` now extends `Base.isvalid`.
 - `nearest_particle` returns a `NaN` position on failure instead of meaningless coords.
 
 ## Version 0.2.0
