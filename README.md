@@ -51,4 +51,4 @@ Then, restart Julia and the bindings should work in the new session.
 
 ## Changelog
 
-See the [release notes](https://vvpisarev.github.io/VoroPlusPlus.jl/dev/release-notes) for the version history.
+See the [release notes](https://vvpisarev.github.io/VoroPlusPlus.jl/stable/release-notes) for the version history.
