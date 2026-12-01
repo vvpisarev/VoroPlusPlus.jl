@@ -42,8 +42,7 @@ test/image_data/single_cell*
 test/image_data/*.gnu
 test/image_data/*.png
 
+# Service files
 .vscode
-
-# Assistant scratch files (session plans and known-issue notes)
-.agents/
+.agents
 .known_issues
