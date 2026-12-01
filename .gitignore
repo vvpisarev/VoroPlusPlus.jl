@@ -42,4 +42,7 @@ test/image_data/single_cell*
 test/image_data/*.gnu
 test/image_data/*.png
 
+# Service files
 .vscode
+.agents
+.known_issues
