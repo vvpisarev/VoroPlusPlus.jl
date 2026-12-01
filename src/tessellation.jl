@@ -216,19 +216,19 @@ __raw_type(::Type{Tessellation{C,O}}) where {C,O} = C
 __raw_type(::Type{C}) where {C<:AbstractContainer} = C
 
 @doc """
-    __cxxwrap_put!(con::RawContainer[, ord::InsertionOrder], id::Int32, x::Float64, y::Float64, z::Float64)
+    __cxxwrap_put!(con::Container[, ord::InsertionOrder], id::Int32, x::Float64, y::Float64, z::Float64)
 
 Wrapper for `con.put([ord,] id, x, y, z)`.
 """ __cxxwrap_put!(::Container)
 
 @doc """
-    __cxxwrap_put!(con::RawContainerPoly[, ord::InsertionOrder], id::Int32, x::Float64, y::Float64, z::Float64, r::Float64)
+    __cxxwrap_put!(con::ContainerPoly[, ord::InsertionOrder], id::Int32, x::Float64, y::Float64, z::Float64, r::Float64)
 
 Wrapper for `con.put([ord,] id, x, y, z, r)`.
 """ __cxxwrap_put!(::ContainerPoly)
 
 """
-    __add_point!(con::AbstractRawContainer, ord::ContainerIterationOrder, id, x, y, z[, r])
+    __add_point!(con::AbstractContainer, ord::ContainerIterationOrder, id, x, y, z[, r])
 
 Add point respecting `ord` and return the container.
 """
@@ -283,14 +283,78 @@ function __add_point!(
 end
 
 """
-    add_point!(con::Container, id, (x, y, z[, r]))
+    max_radius(con::Union{Tessellation,AbstractContainer})
 
-Add a point to a container `con`.
+Return the maximum particle radius in the tessellation.
+
+Monodisperse `Container` particles carry no radius, so for them this returns the fixed
+    compatibility value `0.5`. Use `ContainerPoly` when a real maximum radius is needed.
+    The triclinic `container_periodic*` classes have no `max_radius` upstream; they are not
+    wrapped by this package.
+"""
+max_radius(con::Union{Tessellation,AbstractContainer}) = __cxxwrap_max_radius(__raw(con))
+
+"""
+    bounding_box(con::Union{Container,ContainerPoly})
+
+Return tuple `((xmin, ymin, zmin), (xmax, ymax, zmax))` for an orthorhombic container.
+"""
+function bounding_box(con::Union{Container,ContainerPoly})
+    (; ax, ay, az, bx, by, bz) = __cxxwrap_bounds(__raw(con))
+    return (ax, ay, az), (bx, by, bz)
+end
+
+"""
+    periodicity(con::Union{Tessellation,AbstractContainer})
+
+Return periodicity flags in X, Y, Z directions for a tessellation or its container.
+"""
+function periodicity(con::Union{Tessellation,AbstractContainer})
+    (; px, py, pz) = __cxxwrap_periodic(__raw(con))
+    return px, py, pz
+end
+
+"""
+    minimum_image_displacement(con, a, b)
+
+Return the displacement `a - b` wrapped into the minimum image along every periodic axis
+    of the container (identity on non-periodic axes). `a` and `b` are 3-element positions.
+"""
+function minimum_image_displacement(con::Union{AbstractContainer,Tessellation}, a, b)
+    length(a) == length(b) == 3 ||
+        throw(ArgumentError("Can only compute displacements of 3D vectors"))
+    d = MVector{3,Float64}(Float64.(Tuple(a)) .- Float64.(Tuple(b)))
+    per = periodicity(con)
+    (xl, yl, zl), (xh, yh, zh) = bounding_box(con)
+    lens = (xh - xl, yh - yl, zh - zl)
+    @inbounds for k in 1:3
+        if per[k]
+            d[k] -= lens[k] * round(d[k] / lens[k])
+        end
+    end
+    return SVector(d)
+end
+
+"""
+    minimum_image_distance(con, a, b)
+
+Return the distance between positions `a` and `b` using the minimum-image convention on
+    every periodic axis of the container.
+"""
+function minimum_image_distance(con::Union{AbstractContainer,Tessellation}, a, b)
+    d = minimum_image_displacement(con, a, b)
+    return sqrt(d[1]^2 + d[2]^2 + d[3]^2)
+end
+
+"""
+    add_point!(con::Tessellation, id, (x, y, z[, r]))
+
+Add a point to a tessellation `con`.
 # Arguments:
-* `con::Container`
+* `con::Tessellation`
 * `id::Integer`: must be convertible to `Int32`
 * `(x, y, z)::Real`: coordinates of the particle to insert
-* `r::Real`: radius (only for polydisperse containers)
+* `r::Real`: radius (only for polydisperse containers, ignored for monodisperse containers)
 """
 @propagate_inbounds function add_point!(con::Tessellation{<:Container}, id::Integer, pos)
     @boundscheck if length(pos) != 3
@@ -322,17 +386,17 @@ end
 end
 
 """
-    bounding_box(con::AbstractContainer)
+    bounding_box(con::Tessellation)
 
 Return tuple `((xmin, ymin, zmin), (xmax, ymax, zmax))`.
 """
-function bounding_box(con::Tessellation)
-    xlo, ylo, zlo, xhi, yhi, zhi = __cxxwrap_bounds(__raw(con))
-    return (xlo, ylo, zlo), (xhi, yhi, zhi)
+function bounding_box(con::Tessellation{<:Union{<:Container,<:ContainerPoly}})
+    (; ax, ay, az, bx, by, bz) = __cxxwrap_bounds(__raw(con))
+    return (ax, ay, az), (bx, by, bz)
 end
 
 """
-    empty!(con::AbstractContainer)
+    empty!(con::Union{Tessellation,AbstractContainer})
 
 Delete all data in container and return the container.
 """
@@ -348,25 +412,17 @@ function Base.empty!(con::Tessellation{C,O}) where {C,O}
 end
 
 """
-    periodicity(con::AbstractContainer)
+    ordering(con::Union{Tessellation,AbstractContainer{})
 
-Return periodicity flags in X, Y, Z directions.
-"""
-function periodicity(con::Tessellation)
-    return Bool.(__cxxwrap_periodic(__raw(con)))
-end
-
-"""
-    ordering(con::Container)
-
-Return the object representing ordering of the container.
+Return the object representing ordering of the tessellation or `UnspecifiedOrder()` for 
+    any raw container.
 """
 ordering(con::Tessellation) = con.ord
 
 ordering(::AbstractContainer) = UnspecifiedOrder()
 
 """
-    isinside(pos, con::AbstractContainer)
+    isinside(pos, con::Tessellation)
 
 Test if a given vector lies within the container bounds and any walls.
 """
@@ -376,46 +432,59 @@ function isinside(pos, con::Tessellation)
     end
     x, y, z = pos
     xx, yy, zz = Float64.((x, y, z))
-    return Bool(__cxxwrap_isinside(__raw(con), xx, yy, zz))
+    if any(!isfinite, (xx, yy, zz))
+        return false
+    else
+        return Bool(__cxxwrap_point_inside(__raw(con), xx, yy, zz))
+    end
 end
 
 """
-    total_particles(con::AbstractContainer)
+    total_particles(con::Tessellation)
 
 Return the total number of points in the container.
 """
 function total_particles(con::Tessellation)
-    return total_particles(__raw(con))
+    return __cxxwrap_total_particles(__raw(con))
 end
 
 """
-    compute_all_cells(con::AbstractContainer)
+    compute_all_cells(con::Tessellation)
 
 Computes all of the Voronoi cells in the container, but does nothing with the output. It is
     useful for measuring the pure computation time of the Voronoi algorithm, without any
     additional calculations such as volume evaluation or cell output.
 """
 function compute_all_cells(con::Tessellation)
-    return compute_all_cells(__raw(con))
+    return __cxxwrap_compute_all_cells(__raw(con))
 end
 
 """
-    nearest_particle(con::AbstractContainer, pos)
+    nearest_particle(con::Tessellation, pos)
 
-Return the parameter of the particle nearest to the position `pos`.
+Return the ID and position of the particle nearest to the position `pos`.
+    The position is `NaN` if the search did not succeed.
+
+The return is always a `Particle` without radius information, even
+    for polydisperse tessellation, because the radius is not exposed upstream
+    in the wrapped function.
 """
 function nearest_particle(con::Tessellation, pos)
     if eachindex(pos) != OneTo(3)
         throw(ArgumentError("Can only test 3D vectors in container"))
     end
-    x, y, z = pos
-    xx, yy, zz = Float64.((x, y, z))
-    found, id, px, py, pz = __cxxwrap_find_cell(__raw(con), xx, yy, zz)
-    return (Bool(found), Particle(id, (px, py, pz)))
+    tx, ty, tz = pos
+    xx, yy, zz = Float64.((tx, ty, tz))
+    (; x, y, z, r, id) = __cxxwrap_find_voronoi_cell(__raw(con), xx, yy, zz)
+    if r > 0
+        return Particle(id, SVector(x, y, z), nothing)
+    else
+        return Particle(id, SVector(NaN, NaN, NaN), nothing)
+    end
 end
 
 """
-    draw_domain_gnuplot(file, con::AbstractContainer)
+    draw_domain_gnuplot(file, con::Tessellation)
 
 Export the bounding box of the container in Gnuplot format. `file` can be a path or an `IO`
     object.
@@ -435,7 +504,7 @@ end
 function __draw_domain_gnuplot(io::IO, con::AbstractContainer)
     fmt1 = Format("%g %g %g\n%g %g %g\n%g %g %g\n%g %g %g\n")
     fmt2 = Format("%g %g %g\n%g %g %g\n\n%g %g %g\n%g %g %g\n\n")
-    ax, ay, az, bx, by, bz = __cxxwrap_bounds(con)
+    (;ax, ay, az, bx, by, bz) = __cxxwrap_bounds(con)
     format(io, fmt1, ax, ay, az, bx, ay, az, bx, by, az, ax, by, az)
     format(io, fmt1, ax, ay, az, ax, ay, bz, bx, ay, bz, bx, by, bz)
     format(io, fmt2, ax, by, bz, ax, ay, bz, ax, by, az, ax, by, bz)
@@ -443,7 +512,7 @@ function __draw_domain_gnuplot(io::IO, con::AbstractContainer)
 end
 
 """
-    draw_gnuplot(prefix::AbstractString, con::AbstractContainer; domain::Bool=false, cells::Bool=true, particles::Bool=true)
+    draw_gnuplot(prefix::AbstractString, con::Tessellation; domain::Bool=false, cells::Bool=true, particles::Bool=true)
 
 Export container data to text files in gnuplot format. If `prefix` does not have asterisks,
     then files with domain, cells and particles data are named `prefix_domain.gnu`,
@@ -514,17 +583,17 @@ function draw_gnuplot(
 end
 
 """
-    draw_cells_pov(path::AbstractString, con::AbstractContainer)
+    draw_cells_pov(path::AbstractString, con::Tessellation)
 
 Export the cells geometry in POV-Ray format.
 """
 function draw_cells_pov(path::AbstractString, con::Tessellation)
-    draw_cells_pov(__raw(con), path)
+    __cxxwrap_draw_cells_pov(__raw(con), path)
     return nothing
 end
 
 """
-    draw_cells_gnuplot(path::AbstractString, con::AbstractContainer)
+    draw_cells_gnuplot(path::AbstractString, con::Tessellation)
 
 Export the cells geometry in Gnuplot format.
 """
@@ -534,17 +603,17 @@ function draw_cells_gnuplot(path::AbstractString, con::Tessellation)
 end
 
 """
-    draw_particles_pov(path::AbstractString, con::AbstractContainer)
+    draw_particles_pov(path::AbstractString, con::Tessellation)
 
 Export the particles in POV-Ray format.
 """
 function draw_particles_pov(path::AbstractString, con::Tessellation)
-    __cxxwrap_draw_particles_pov_filename(__raw(con), path)
+    __cxxwrap_draw_particles_pov(__raw(con), path)
     return nothing
 end
 
 """
-    draw_particles(path::AbstractString, con::AbstractContainer)
+    draw_particles(path::AbstractString, con::Tessellation)
 
 Export the particles information in text format.
 """
@@ -554,7 +623,7 @@ function draw_particles(path::AbstractString, con::Tessellation)
 end
 
 """
-    draw_pov(prefix::AbstractString, con::AbstractContainer; domain::Bool=false, cells::Bool=true, particles::Bool=true)
+    draw_pov(prefix::AbstractString, con::Tessellation; domain::Bool=false, cells::Bool=true, particles::Bool=true)
 
 Export container data to text files in POV-Ray format. If `prefix` does not have asterisks,
     then files with domain, cells and particles data are named `prefix_domain.pov`,
@@ -583,11 +652,11 @@ function draw_pov(
     end
 
     if cells
-        cells_path = astcnt > 0 ? replace(fmask, '*' => "cells") : fmask * "_cells.gnu"
+        cells_path = astcnt > 0 ? replace(fmask, '*' => "cells") : fmask * "_cells.pov"
         __cxxwrap_draw_cells_pov(raw_con, cells_path)
     end
     if particles
-        pts_path = astcnt > 0 ? replace(fmask, '*' => "pts") : fmask * "_pts.gnu"
+        pts_path = astcnt > 0 ? replace(fmask, '*' => "pts") : fmask * "_pts.pov"
         __cxxwrap_draw_particles_pov(raw_con, pts_path)
     end
 end

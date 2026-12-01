@@ -14,11 +14,11 @@ Create a new Voronoi cell with `max_r_sq` as maximum squared radius.
 VoronoiCell(::Float64)
 
 """
-    VoronoiCell(con::Container)
+    VoronoiCell(con::Union{Tessellation,AbstractContainer})
 
-Create a new Voronoi cell based on the size of `con`.
+Create a new Voronoi cell based on the box size of `con`.
 """
-VoronoiCell(con::Tessellation) = VoronoiCell(__raw(con))
+VoronoiCell(con::Union{Tessellation,AbstractContainer}) = VoronoiCell(__raw(con))
 
 function Base.copyto!(dest::VoronoiCell, src::VoronoiCell)
     __cxxwrap_copyto!(dest, src)
@@ -60,6 +60,14 @@ CheckedVoronoiCell(con::Tessellation, itor) = CheckedVoronoiCell(__raw(con), ito
 
 Base.copy(vc::CheckedVoronoiCell) = CheckedVoronoiCell(copy(vc._cell), vc._valid)
 
+function Base.copyto!(dest::CheckedVoronoiCell, src::CheckedVoronoiCell)
+    _dest = dest._cell
+    _src = src._cell
+    __cxxwrap_copyto!(_dest, _src)
+    dest._valid = src._valid
+    return dest
+end
+
 __raw(vc::CheckedVoronoiCell) = vc._cell
 __raw(vc::VoronoiCell) = vc
 
@@ -68,8 +76,8 @@ __raw(vc::VoronoiCell) = vc
 
 Check if Voronoi cell is computed properly.
 """
-isvalid(vc::CheckedVoronoiCell) = vc._valid
-isvalid(::VoronoiCell) = true
+Base.isvalid(vc::CheckedVoronoiCell) = vc._valid
+Base.isvalid(::VoronoiCell) = true
 
 """
     if_valid(fn, vc::CheckedVoronoiCell, default=nothing)
@@ -180,12 +188,10 @@ end
 
 Return the volume of the Voronoi cell. For invalid cells, return 0.0.
 """
-function volume(vc::CheckedVoronoiCell)
-    isvalid(vc) ? __cxxwrap_volume(vc._cell) : 0.0
-end
-
-function volume(vc::VoronoiCell)
-    return __cxxwrap_volume(vc)
+function volume(vc::AbstractVoronoiCell)
+    return if_valid(vc, 0.0) do cell
+        __cxxwrap_volume(cell)
+    end
 end
 
 """
@@ -193,8 +199,10 @@ end
 
 Return the number of faces of the Voronoi cell. For invalid cells, return zero.
 """
-function number_of_faces(vc::CheckedVoronoiCell)
-    isvalid(vc) ? number_of_faces(vc._cell) : zero(Int32)
+function number_of_faces(vc::AbstractVoronoiCell)
+    return if_valid(vc, zero(Int32)) do cell
+        __cxxwrap_number_of_faces(cell)
+    end
 end
 
 """
@@ -202,8 +210,10 @@ end
 
 Return the number of edges of the Voronoi cell. For invalid cells, return zero.
 """
-function number_of_edges(vc::CheckedVoronoiCell)
-    isvalid(vc) ? number_of_edges(vc._cell) : zero(Int32)
+function number_of_edges(vc::AbstractVoronoiCell)
+    return if_valid(vc, zero(Int32)) do cell
+        __cxxwrap_number_of_edges(cell)
+    end
 end
 
 """
@@ -213,7 +223,8 @@ Return the centroid vector of a valid Voronoi cell or a zero vector if the cell 
 """
 function centroid(vc::AbstractVoronoiCell)
     if_valid(vc, SVector(0.0, 0.0, 0.0)) do cell
-        return SVector{3,Float64}(__cxxwrap_centroid(cell))
+        (; x, y, z) = __cxxwrap_centroid(cell)
+        return SVector{3,Float64}(x, y, z)
     end
 end
 
@@ -356,6 +367,25 @@ function cut_by_particle_position!(vc::CheckedVoronoiCell, pos)
     return vc
 end
 
+"""
+    plane_intersects(vc::AbstractVoronoiCell, normal, rsq) -> Bool
+
+Return `true` if the plane with normal vector `normal` and squared distance `rsq` from the
+    origin intersects the cell `vc`.
+
+For a `CheckedVoronoiCell` with an invalid validity flag, return `false`.
+"""
+function plane_intersects(vc::AbstractVoronoiCell, normal, rsq::Real)
+    if length(normal) != 3
+        throw(ArgumentError("Plane normal must be a 3-element vector"))
+    end
+    x, y, z = normal
+    u, v, w = Float64.((x, y, z))
+    return if_valid(vc, false) do cell
+        Bool(__cxxwrap_plane_intersects(cell, u, v, w, Float64(rsq)))
+    end
+end
+
 function compute_cell!(
     vc::VoronoiCell, con::AbstractContainer, itr
 )
@@ -373,6 +403,16 @@ function compute_cell!(vc::AbstractVoronoiCell, con::Tessellation, itr)
     return compute_cell!(vc, __raw(con), itr)
 end
 
+"""
+    compute_ghost_cell!(vc::CheckedVoronoiCell, con::Tessellation{<:Container}, (x, y, z))
+
+Compute the ghost cell for a particle located at position `(x, y, z)`.
+
+# Limitations
+
+The position must be strictly inside the tessellation bounds, even for periodic boundaries.
+    If any of the coordinates is outside bounds or `NaN`, the cell is marked as invalid.
+"""
 function compute_ghost_cell!(
     vc::CheckedVoronoiCell,
     con::Tessellation{<:Container},
@@ -381,11 +421,24 @@ function compute_ghost_cell!(
     cell = __raw(vc)
     raw_con = __raw(con)
     xx, yy, zz = Float64.((x, y, z))
-
-    vc._valid = __cxxwrap_compute_ghost_cell!(cell, raw_con, xx, yy, zz)
+    if isinside((xx, yy, zz), con)
+        vc._valid = __cxxwrap_compute_ghost_cell!(cell, raw_con, xx, yy, zz)
+    else
+        vc._valid = false
+    end
     return vc
 end
 
+"""
+    compute_ghost_cell!(vc::CheckedVoronoiCell, con::Tessellation{<:Container}, (x, y, z, r))
+
+Compute the ghost cell for a particle of radius `r` located at position `(x, y, z)`.
+
+# Limitations
+
+The position must be strictly inside the tessellation bounds, even for periodic boundaries.
+    If any of the coordinates is outside bounds or `NaN`, the cell is marked as invalid.
+"""
 function compute_ghost_cell!(
     vc::CheckedVoronoiCell,
     con::Tessellation{<:ContainerPoly},
@@ -394,8 +447,11 @@ function compute_ghost_cell!(
     cell = __raw(vc)
     raw_con = __raw(con)
     xx, yy, zz, rr = Float64.((x, y, z, r))
-
-    vc._valid = __cxxwrap_compute_ghost_cell!(cell, raw_con, xx, yy, zz, rr)
+    if isinside((xx, yy, zz), con)
+        vc._valid = __cxxwrap_compute_ghost_cell!(cell, raw_con, xx, yy, zz, rr)
+    else
+        vc._valid = false
+    end
     return vc
 end
 
@@ -406,8 +462,11 @@ function compute_ghost_cell!(
 )
     raw_con = __raw(con)
     xx, yy, zz = Float64.((x, y, z))
-
-    valid = __cxxwrap_compute_ghost_cell!(cell, raw_con, xx, yy, zz)
+    if isinside((xx, yy, zz), con)
+        valid = Bool(__cxxwrap_compute_ghost_cell!(cell, raw_con, xx, yy, zz))
+    else
+        valid = false
+    end
     return CheckedVoronoiCell(cell, valid)
 end
 
@@ -418,8 +477,11 @@ function compute_ghost_cell!(
 )
     raw_con = __raw(con)
     xx, yy, zz, rr = Float64.((x, y, z, r))
-
-    valid = __cxxwrap_compute_ghost_cell!(cell, raw_con, xx, yy, zz, rr)
+    if isinside((xx, yy, zz), con)
+        valid = Bool(__cxxwrap_compute_ghost_cell!(cell, raw_con, xx, yy, zz, rr))
+    else
+        valid = false
+    end
     return CheckedVoronoiCell(cell, valid)
 end
 
@@ -489,9 +551,9 @@ end
 
 Compute the maximum radius squared of a vertex from the center of the cell.
 """
-function max_radius_squared(vc::CheckedVoronoiCell)
+function max_radius_squared(vc::AbstractVoronoiCell)
     if_valid(vc, 0.0) do cell
-        return max_radius_squared(cell)
+        return __cxxwrap_max_radius_squared(cell)
     end
 end
 
@@ -500,9 +562,9 @@ end
 
 Compute the sum of edge lengths for the cell.
 """
-function total_edge_distance(vc::CheckedVoronoiCell)
+function total_edge_distance(vc::AbstractVoronoiCell)
     if_valid(vc, 0.0) do cell
-        return total_edge_distance(cell)
+        return __cxxwrap_total_edge_distance(cell)
     end
 end
 
@@ -511,9 +573,9 @@ end
 
 Compute the total surface area of the cell.
 """
-function surface_area(vc::CheckedVoronoiCell)
+function surface_area(vc::AbstractVoronoiCell)
     if_valid(vc, 0.0) do cell
-        return surface_area(cell)
+        return __cxxwrap_surface_area(cell)
     end
 end
 
@@ -535,7 +597,7 @@ Fill `ords` with vertex orders of the cell.
 """
 function vertex_orders!(ords::StdVector{Int32}, vc::AbstractVoronoiCell)
     if_valid(vc, empty!(ords)) do cell
-        __cxxwrap_get_vertex_orders!(cell)
+        __cxxwrap_vertex_orders!(ords, cell)
         return ords
     end
 end
@@ -543,7 +605,7 @@ end
 function vertex_orders!(ords::Vector{<:Integer}, vc::AbstractVoronoiCell)
     if_valid(vc, empty!(ords)) do cell
         p = __cxxwrap_p(cell)
-        nu = __get_nu(cell)
+        nu = UnsafeIndexable(__get_nu(cell))
         resize!(ords, p)
         @inbounds for i in 1:p
             ords[i] = nu[i]
@@ -555,7 +617,7 @@ end
 function vertex_orders!(ords::AbstractArray{<:Integer}, vc::AbstractVoronoiCell)
     if_valid(vc, empty!(ords)) do cell
         p = __cxxwrap_p(cell)
-        nu = __get_nu(cell)
+        nu = UnsafeIndexable(__get_nu(cell))
         if length(ords) != p
             throw(DimensionMismatch("Destination array length does not match number of vertices"))
         end
@@ -790,6 +852,20 @@ function get_neighbors!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell)
     end
 end
 
+"""
+    neighbors(vc::AbstractVoronoiCell) -> Vector{Int32}
+
+Return a vector of neighbor IDs of the cell `vc`.
+"""
+function neighbors(vc::AbstractVoronoiCell)
+    return get_neighbors!(Int32[], vc)
+end
+
+"""
+    append_neighbors!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell)
+
+Append the neighbor IDs of the cell `vc` to the array `v`.
+"""
 function append_neighbors!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell)
     if_valid(vc, v) do cell
         p = __cxxwrap_p(cell)
@@ -959,6 +1035,11 @@ function get_face_perimeters!(v::StdVector{Float64}, vc::AbstractVoronoiCell)
     end
 end
 
+"""
+    face_perimeters(vc::AbstractVoronoiCell)
+
+Return a vector storing face perimeters of cell `vc`.
+"""
 function face_perimeters(vc::AbstractVoronoiCell)
     v = Float64[]
     if_valid(vc, v) do cell
@@ -980,10 +1061,10 @@ Fill `v` with face areas of cell `vc`.
 """
 function get_face_areas!(v::AbstractVector{<:Number}, vc::AbstractVoronoiCell)
     if_valid(vc, empty!(v)) do cell
-        p = __cxxwrap_p(vc)
-        nu = UnsafeIndexable(__get_nu(vc))
-        ed = UnsafeIndexable(__get_ed(vc))
-        pts = UnsafeIndexable(__cxxwrap_pts(vc))
+        p = __cxxwrap_p(cell)
+        nu = UnsafeIndexable(__get_nu(cell))
+        ed = UnsafeIndexable(__get_ed(cell))
+        pts = UnsafeIndexable(__cxxwrap_pts(cell))
         for i in one(p)+true:p, j in OneTo(nu[i])
             k = ed[i, j] + true
             if k > zero(k)
@@ -1020,6 +1101,11 @@ function get_face_areas!(v::AbstractVector{<:Number}, vc::AbstractVoronoiCell)
     end
 end
 
+"""
+    face_areas(vc::AbstractVoronoiCell)
+
+Return a vector storing face areas of cell `vc`.
+"""
 function face_areas(vc::AbstractVoronoiCell)
     v = Float64[]
     if_valid(vc, v) do cell
@@ -1027,6 +1113,11 @@ function face_areas(vc::AbstractVoronoiCell)
     end
 end
 
+"""
+    get_face_vertices!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell)
+
+Fill `v` with indices of vertices for each face of cell `vc`.
+"""
 function get_face_vertices!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell)
     if_valid(vc, empty!(v)) do cell
         vp = 1
@@ -1066,9 +1157,26 @@ function get_face_vertices!(v::StdVector{Int32}, vc::AbstractVoronoiCell)
     end
 end
 
+"""
+    face_vertices(vc::AbstractVoronoiCell)
+
+Return a vector storing indices of vertices for each face of cell `vc`.
+"""
+function face_vertices(vc::AbstractVoronoiCell)
+    v = Int32[]
+    if_valid(vc, v) do cell
+        get_face_vertices!(v, cell)
+    end
+end
+
+"""
+    get_face_orders!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell)
+
+Fill `v` with face orders of cell `vc`.
+"""
 function get_face_orders!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell)
     if_valid(vc, empty!(v)) do cell
-        p = __cxxwrap_p(vc)
+        p = __cxxwrap_p(cell)
         nu = UnsafeIndexable(__get_nu(cell))
         ed = UnsafeIndexable(__get_ed(cell))
         for i in one(p)+true:p, j in OneTo(nu[i])
@@ -1100,6 +1208,11 @@ function get_face_orders!(v::StdVector{Int32}, vc::AbstractVoronoiCell)
     end
 end
 
+"""
+    face_orders(vc::AbstractVoronoiCell)
+
+Return a vector storing face orders of cell `vc`.
+"""
 function face_orders(vc::AbstractVoronoiCell)
     v = Int[]
     if_valid(vc, v) do cell

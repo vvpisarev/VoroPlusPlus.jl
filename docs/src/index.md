@@ -35,7 +35,7 @@ julia> pkg"add VoroPlusPlus"
 ```julia
 julia> using Pkg
 
-julia> pkg"add https://github.com/vvpisarev/voropp_wrapper_jll.jl#voropp_wrapper-v0.1.0+1"
+julia> pkg"add https://github.com/vvpisarev/voropp_wrapper_jll.jl"
 
 julia> pkg"add https://github.com/vvpisarev/VoroPlusPlus.jl"
 ```

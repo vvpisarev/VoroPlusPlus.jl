@@ -34,7 +34,7 @@ julia> add VoroPlusPlus
 ```julia
 julia> using Pkg
 
-julia> pkg"add https://github.com/vvpisarev/voropp_wrapper_jll.jl#voropp_wrapper-v0.1.1+0"
+julia> pkg"add https://github.com/vvpisarev/voropp_wrapper_jll.jl"
 
 julia> pkg"add https://github.com/vvpisarev/VoroPlusPlus.jl"
 ```
@@ -48,3 +48,7 @@ julia> using VoroPlusPlus
 julia> VoroPlusPlus.set_wrapper_path("/path/to/libvoro++wrap/lib")
 ```
 Then, restart Julia and the bindings should work in the new session.
+
+## Changelog
+
+See the [release notes](https://vvpisarev.github.io/VoroPlusPlus.jl/stable/release-notes) for the version history.

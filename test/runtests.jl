@@ -21,7 +21,9 @@ foreach(
 #Implemented
 include("basic.jl")
 include("cell_statistics.jl")
+include("tessellation_statistics.jl")
 include("iteration.jl")
+include("subset.jl")
 include("drawing.jl")
 #include("custom.jl")
 #include("degenerate.jl")
@@ -30,6 +32,3 @@ include("drawing.jl")
 # Need to check
 #include("interface.jl")
 #include("no_release.jl")
-
-# Under Testing refactoring
-#include("particle_info.jl")
