@@ -14,11 +14,11 @@ Create a new Voronoi cell with `max_r_sq` as maximum squared radius.
 VoronoiCell(::Float64)
 
 """
-    VoronoiCell(con::Container)
+    VoronoiCell(con::Union{Tessellation,AbstractContainer})
 
-Create a new Voronoi cell based on the size of `con`.
+Create a new Voronoi cell based on the box size of `con`.
 """
-VoronoiCell(con::Tessellation) = VoronoiCell(__raw(con))
+VoronoiCell(con::Union{Tessellation,AbstractContainer}) = VoronoiCell(__raw(con))
 
 function Base.copyto!(dest::VoronoiCell, src::VoronoiCell)
     __cxxwrap_copyto!(dest, src)
@@ -365,6 +365,25 @@ function cut_by_particle_position!(vc::CheckedVoronoiCell, pos)
         __cxxwrap_nplane!(vc._cell, u, v, w, dsq, zero(Int32))
     end
     return vc
+end
+
+"""
+    plane_intersects(vc::AbstractVoronoiCell, normal, rsq) -> Bool
+
+Return `true` if the plane with normal vector `normal` and squared distance `rsq` from the
+    origin intersects the cell `vc`.
+
+For a `CheckedVoronoiCell` with an invalid validity flag, return `false`.
+"""
+function plane_intersects(vc::AbstractVoronoiCell, normal, rsq::Real)
+    if length(normal) != 3
+        throw(ArgumentError("Plane normal must be a 3-element vector"))
+    end
+    x, y, z = normal
+    u, v, w = Float64.((x, y, z))
+    return if_valid(vc, false) do cell
+        Bool(__cxxwrap_plane_intersects(cell, u, v, w, Float64(rsq)))
+    end
 end
 
 function compute_cell!(
@@ -1138,6 +1157,11 @@ function get_face_vertices!(v::StdVector{Int32}, vc::AbstractVoronoiCell)
     end
 end
 
+"""
+    face_vertices(vc::AbstractVoronoiCell)
+
+Return a vector storing indices of vertices for each face of cell `vc`.
+"""
 function face_vertices(vc::AbstractVoronoiCell)
     v = Int32[]
     if_valid(vc, v) do cell
@@ -1145,6 +1169,11 @@ function face_vertices(vc::AbstractVoronoiCell)
     end
 end
 
+"""
+    get_face_orders!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell)
+
+Fill `v` with face orders of cell `vc`.
+"""
 function get_face_orders!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell)
     if_valid(vc, empty!(v)) do cell
         p = __cxxwrap_p(cell)
@@ -1179,6 +1208,11 @@ function get_face_orders!(v::StdVector{Int32}, vc::AbstractVoronoiCell)
     end
 end
 
+"""
+    face_orders(vc::AbstractVoronoiCell)
+
+Return a vector storing face orders of cell `vc`.
+"""
 function face_orders(vc::AbstractVoronoiCell)
     v = Int[]
     if_valid(vc, v) do cell

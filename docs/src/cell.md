@@ -58,24 +58,78 @@ cut_by_particle_position!
 ```
 
 ## Properties of Voronoi cells
+
+### Cell statistics
+
 ```@docs
 volume
+
+surface_area
+
+total_edge_distance
+
+max_radius_squared
+
+centroid
 
 number_of_faces
 
 number_of_edges
 
 number_of_vertices
+```
 
-centroid
+### Geometric predicates
 
+```@docs
+plane_intersects
+```
+
+### Vertices and normals
+
+```@docs
 vertex_positions
 
 vertex_positions!
 
+vertex_orders!
+
 get_normals!
 
 normals
+```
+
+### Faces
+
+The `get_*!` variants fill a pre-allocated vector and return it, the plain variants
+    allocate and return a new vector.
+
+```@docs
+face_areas
+
+get_face_areas!
+
+face_perimeters
+
+get_face_perimeters!
+
+face_vertices
+
+get_face_vertices!
+
+face_orders
+
+get_face_orders!
+```
+
+### Neighbors
+
+```@docs
+neighbors
+
+get_neighbors!
+
+append_neighbors!
 ```
 
 ## Cell output

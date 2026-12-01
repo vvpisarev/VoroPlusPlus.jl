@@ -23,7 +23,7 @@ struct ExtendedContainer{T<:Union{Container,ContainerPoly}}
     z_max::Float64
 end
 
-# Voronoi Tesselation
+# Voronoi Tessellation
 struct ParallelTessellation{T<:ExtendedContainer} <: AbstractTessellation{T}
     # minimum and maximum dimensions for each coordinate
     x_min::Float64
@@ -283,7 +283,7 @@ function parallel_voronoi_tessellation(
             compute_ghost_cell!(cell, con, x, y, z)
         end=#
 
-        # After particle assigment, each thread calculates tesselation and generates files for particles and cells
+        # After particle assignment, each thread calculates tessellation and generates files for particles and cells
         # draw_particles(tessellation.domain[i_con], "parallel/particles_$(i_con).gnu")
         # draw_cells_gnuplot(tessellation.domain[i_con], "parallel/voro_cells_$(i_con).gnu")
 

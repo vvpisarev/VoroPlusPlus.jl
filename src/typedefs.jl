@@ -34,14 +34,14 @@ Abstract type for wall classes.
 abstract type AbstractWall end
 
 """
-    RawContainer
+    Container
 
 Wrapper for Voro++ `container` type.
 """
 Container
 
 """
-    RawContainerPoly
+    ContainerPoly
 
 Wrapper for Voro++ `container_poly` type.
 """

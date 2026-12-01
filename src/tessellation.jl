@@ -216,19 +216,19 @@ __raw_type(::Type{Tessellation{C,O}}) where {C,O} = C
 __raw_type(::Type{C}) where {C<:AbstractContainer} = C
 
 @doc """
-    __cxxwrap_put!(con::RawContainer[, ord::InsertionOrder], id::Int32, x::Float64, y::Float64, z::Float64)
+    __cxxwrap_put!(con::Container[, ord::InsertionOrder], id::Int32, x::Float64, y::Float64, z::Float64)
 
 Wrapper for `con.put([ord,] id, x, y, z)`.
 """ __cxxwrap_put!(::Container)
 
 @doc """
-    __cxxwrap_put!(con::RawContainerPoly[, ord::InsertionOrder], id::Int32, x::Float64, y::Float64, z::Float64, r::Float64)
+    __cxxwrap_put!(con::ContainerPoly[, ord::InsertionOrder], id::Int32, x::Float64, y::Float64, z::Float64, r::Float64)
 
 Wrapper for `con.put([ord,] id, x, y, z, r)`.
 """ __cxxwrap_put!(::ContainerPoly)
 
 """
-    __add_point!(con::AbstractRawContainer, ord::ContainerIterationOrder, id, x, y, z[, r])
+    __add_point!(con::AbstractContainer, ord::ContainerIterationOrder, id, x, y, z[, r])
 
 Add point respecting `ord` and return the container.
 """
@@ -282,22 +282,75 @@ function __add_point!(
     return con
 end
 
+# TODO: Uncomment in v0.2.2 because the compat on JLL is locked for 0.2.1
 # """
-#     max_radius(con::Tessellation)
-#
+#     max_radius(con::Union{Tessellation,AbstractContainer})
+
 # Return the maximum particle radius in the tessellation.
 # """
-# max_radius(con::Tessellation) = __cxxwrap_max_radius(__raw(con))
+# max_radius(con::Union{Tessellation,AbstractContainer}) = __cxxwrap_max_radius(__raw(con))
+
+"""
+    bounding_box(con::Union{Container,ContainerPoly})
+
+Return tuple `((xmin, ymin, zmin), (xmax, ymax, zmax))` for an orthorhombic container.
+"""
+function bounding_box(con::Union{Container,ContainerPoly})
+    (; ax, ay, az, bx, by, bz) = __cxxwrap_bounds(__raw(con))
+    return (ax, ay, az), (bx, by, bz)
+end
+
+"""
+    periodicity(con::Union{Tessellation,AbstractContainer})
+
+Return periodicity flags in X, Y, Z directions for a tessellation or its container.
+"""
+function periodicity(con::Union{Tessellation,AbstractContainer})
+    (; px, py, pz) = __cxxwrap_periodic(__raw(con))
+    return px, py, pz
+end
+
+"""
+    minimum_image_displacement(con, a, b)
+
+Return the displacement `a - b` wrapped into the minimum image along every periodic axis
+    of the container (identity on non-periodic axes). `a` and `b` are 3-element positions.
+"""
+function minimum_image_displacement(con::Union{AbstractContainer,Tessellation}, a, b)
+    length(a) == length(b) == 3 ||
+        throw(ArgumentError("Can only compute displacements of 3D vectors"))
+    d = MVector{3,Float64}(Float64.(Tuple(a)) .- Float64.(Tuple(b)))
+    per = periodicity(con)
+    (xl, yl, zl), (xh, yh, zh) = bounding_box(con)
+    lens = (xh - xl, yh - yl, zh - zl)
+    @inbounds for k in 1:3
+        if per[k]
+            d[k] -= lens[k] * round(d[k] / lens[k])
+        end
+    end
+    return SVector(d)
+end
+
+"""
+    minimum_image_distance(con, a, b)
+
+Return the distance between positions `a` and `b` using the minimum-image convention on
+    every periodic axis of the container.
+"""
+function minimum_image_distance(con::Union{AbstractContainer,Tessellation}, a, b)
+    d = minimum_image_displacement(con, a, b)
+    return sqrt(d[1]^2 + d[2]^2 + d[3]^2)
+end
 
 """
     add_point!(con::Tessellation, id, (x, y, z[, r]))
 
-Add a point to a container `con`.
+Add a point to a tessellation `con`.
 # Arguments:
-* `con::Container`
+* `con::Tessellation`
 * `id::Integer`: must be convertible to `Int32`
 * `(x, y, z)::Real`: coordinates of the particle to insert
-* `r::Real`: radius (only for polydisperse containers)
+* `r::Real`: radius (only for polydisperse containers, ignored for monodisperse containers)
 """
 @propagate_inbounds function add_point!(con::Tessellation{<:Container}, id::Integer, pos)
     @boundscheck if length(pos) != 3
@@ -339,7 +392,7 @@ function bounding_box(con::Tessellation{<:Union{<:Container,<:ContainerPoly}})
 end
 
 """
-    empty!(con::AbstractContainer)
+    empty!(con::Union{Tessellation,AbstractContainer})
 
 Delete all data in container and return the container.
 """
@@ -355,26 +408,17 @@ function Base.empty!(con::Tessellation{C,O}) where {C,O}
 end
 
 """
-    periodicity(con::AbstractTessellation)
+    ordering(con::Union{Tessellation,AbstractContainer{})
 
-Return periodicity flags in X, Y, Z directions.
-"""
-function periodicity(con::Tessellation)
-    (; px, py, pz) = __cxxwrap_periodic(__raw(con))
-    return px, py, pz
-end
-
-"""
-    ordering(con::AbstractTessellation)
-
-Return the object representing ordering of the container.
+Return the object representing ordering of the tessellation or `UnspecifiedOrder()` for 
+    any raw container.
 """
 ordering(con::Tessellation) = con.ord
 
 ordering(::AbstractContainer) = UnspecifiedOrder()
 
 """
-    isinside(pos, con::AbstractTessellation)
+    isinside(pos, con::Tessellation)
 
 Test if a given vector lies within the container bounds and any walls.
 """
@@ -392,7 +436,7 @@ function isinside(pos, con::Tessellation)
 end
 
 """
-    total_particles(con::AbstractTessellation)
+    total_particles(con::Tessellation)
 
 Return the total number of points in the container.
 """
@@ -401,7 +445,7 @@ function total_particles(con::Tessellation)
 end
 
 """
-    compute_all_cells(con::AbstractTessellation)
+    compute_all_cells(con::Tessellation)
 
 Computes all of the Voronoi cells in the container, but does nothing with the output. It is
     useful for measuring the pure computation time of the Voronoi algorithm, without any
@@ -412,7 +456,7 @@ function compute_all_cells(con::Tessellation)
 end
 
 """
-    nearest_particle(con::AbstractTessellation, pos)
+    nearest_particle(con::Tessellation, pos)
 
 Return the ID and position of the particle nearest to the position `pos`.
     The position is `NaN` if the search did not succeed.
@@ -436,7 +480,7 @@ function nearest_particle(con::Tessellation, pos)
 end
 
 """
-    draw_domain_gnuplot(file, con::AbstractTessellation)
+    draw_domain_gnuplot(file, con::Tessellation)
 
 Export the bounding box of the container in Gnuplot format. `file` can be a path or an `IO`
     object.
@@ -464,7 +508,7 @@ function __draw_domain_gnuplot(io::IO, con::AbstractContainer)
 end
 
 """
-    draw_gnuplot(prefix::AbstractString, con::AbstractTessellation; domain::Bool=false, cells::Bool=true, particles::Bool=true)
+    draw_gnuplot(prefix::AbstractString, con::Tessellation; domain::Bool=false, cells::Bool=true, particles::Bool=true)
 
 Export container data to text files in gnuplot format. If `prefix` does not have asterisks,
     then files with domain, cells and particles data are named `prefix_domain.gnu`,
@@ -535,7 +579,7 @@ function draw_gnuplot(
 end
 
 """
-    draw_cells_pov(path::AbstractString, con::AbstractTessellation)
+    draw_cells_pov(path::AbstractString, con::Tessellation)
 
 Export the cells geometry in POV-Ray format.
 """
@@ -545,7 +589,7 @@ function draw_cells_pov(path::AbstractString, con::Tessellation)
 end
 
 """
-    draw_cells_gnuplot(path::AbstractString, con::AbstractTessellation)
+    draw_cells_gnuplot(path::AbstractString, con::Tessellation)
 
 Export the cells geometry in Gnuplot format.
 """
@@ -555,7 +599,7 @@ function draw_cells_gnuplot(path::AbstractString, con::Tessellation)
 end
 
 """
-    draw_particles_pov(path::AbstractString, con::AbstractTessellation)
+    draw_particles_pov(path::AbstractString, con::Tessellation)
 
 Export the particles in POV-Ray format.
 """
@@ -565,7 +609,7 @@ function draw_particles_pov(path::AbstractString, con::Tessellation)
 end
 
 """
-    draw_particles(path::AbstractString, con::AbstractTessellation)
+    draw_particles(path::AbstractString, con::Tessellation)
 
 Export the particles information in text format.
 """
@@ -575,7 +619,7 @@ function draw_particles(path::AbstractString, con::Tessellation)
 end
 
 """
-    draw_pov(prefix::AbstractString, con::AbstractTessellation; domain::Bool=false, cells::Bool=true, particles::Bool=true)
+    draw_pov(prefix::AbstractString, con::Tessellation; domain::Bool=false, cells::Bool=true, particles::Bool=true)
 
 Export container data to text files in POV-Ray format. If `prefix` does not have asterisks,
     then files with domain, cells and particles data are named `prefix_domain.pov`,

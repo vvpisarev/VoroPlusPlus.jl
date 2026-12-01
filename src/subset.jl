@@ -126,58 +126,6 @@ end
 Subset(tess::Tessellation) = Subset(__raw(tess))
 
 """
-    bounding_box(con::AbstractContainer)
-
-Return tuple `((xmin, ymin, zmin), (xmax, ymax, zmax))` for a raw container.
-"""
-function bounding_box(con::AbstractContainer)
-    (; ax, ay, az, bx, by, bz) = __cxxwrap_bounds(con)
-    return (ax, ay, az), (bx, by, bz)
-end
-
-"""
-    periodicity(con::AbstractContainer)
-
-Return periodicity flags in X, Y, Z directions for a raw container.
-"""
-function periodicity(con::AbstractContainer)
-    (; px, py, pz) = __cxxwrap_periodic(con)
-    return px, py, pz
-end
-
-"""
-    minimum_image_displacement(con, a, b)
-
-Return the displacement `a - b` wrapped into the minimum image along every periodic axis
-    of the container (identity on non-periodic axes). `a` and `b` are 3-element positions.
-"""
-function minimum_image_displacement(con::Union{AbstractContainer,<:Tessellation}, a, b)
-    length(a) == length(b) == 3 ||
-        throw(ArgumentError("Can only compute displacements of 3D vectors"))
-    d = MVector{3,Float64}(Float64.(Tuple(a)) .- Float64.(Tuple(b)))
-    per = periodicity(con)
-    (xl, yl, zl), (xh, yh, zh) = bounding_box(con)
-    lens = (xh - xl, yh - yl, zh - zl)
-    @inbounds for k in 1:3
-        if per[k]
-            d[k] -= lens[k] * round(d[k] / lens[k])
-        end
-    end
-    return SVector(d)
-end
-
-"""
-    minimum_image_distance(con, a, b)
-
-Return the distance between positions `a` and `b` using the minimum-image convention on
-    every periodic axis of the container.
-"""
-function minimum_image_distance(con::Union{AbstractContainer,<:Tessellation}, a, b)
-    d = minimum_image_displacement(con, a, b)
-    return sqrt(d[1]^2 + d[2]^2 + d[3]^2)
-end
-
-"""
     __subset_point(pos, what)
 
 Validate `pos` as a finite 3-element point and return it as a 3-tuple of `Float64`.

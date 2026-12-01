@@ -21,6 +21,7 @@ module VoroPlusPlus
 
     export voronoi_tessellation
     export bounding_box, periodicity, ordering
+    # export max_radius
     export add_point!
     export isinside
     export read_particles, read_polydisperse_particles, read_particles!
@@ -34,11 +35,8 @@ module VoroPlusPlus
     #export region_count
     #export initialize_search, frac_pos
     #export region_index, draw_domain_gnuplot
-    export draw_domain_pov, total_particles
-    export sphere_region, box_region
-    #Defined outside type Container, as an anonymus function
-    #export compute_cell!
-    #export apply_walls!
+    export total_particles
+    export sphere_region, box_region, reset_to_sphere!
 
     # Low-level C++ loop object (`voro::c_loop_subset`) backing `VoroPlusPlus.Subset`.
     # Exported for backwards compatibility and as an escape hatch; prefer
@@ -68,18 +66,13 @@ module VoroPlusPlus
     export draw_gnuplot
     export if_valid
 
-    # Functions for Containter Periodic Poly (conprdply) Class
+    # Functions for Container Periodic Poly (conprdply) Class
     # export Container_Periodic_Poly
     # export conprdply_add_point!
     # export conprdply_compute_ghost_cell
     # export conprdply_draw_particles
     # export conprdply_draw_cells_gnuplot
     # export conprdply_draw_domain_gnuplot
-
-    # Functions for Wall_Sphere Class
-    # export Wall_Sphere
-    # export point_inside_wph
-    # export cut_cell_vc, cut_cell_vcn
 
 
     ####################################################3

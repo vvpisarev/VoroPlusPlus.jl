@@ -4,6 +4,12 @@ Container is a box in which the tessellation is performed.
 
 Voro++ supports periodic and non-periodic mono- and polydisperse containers.
 
+```@docs
+container
+
+polydisperse_container
+```
+
 # Tessellation
 
 `VoroPlusPlus.Tessellation` encapsulates `container` or `container_poly` object 
@@ -56,8 +62,10 @@ periodicity
 add_point!
 ```
 
-## Output data to a file
+## Output data to a file or IO stream
 
 ```@docs
-draw_gnuplot(::Any, ::Container)
+draw_gnuplot
+
+draw_pov
 ```

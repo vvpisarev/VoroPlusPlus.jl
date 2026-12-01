@@ -16,7 +16,7 @@ makedocs(;
         "Walls" => "walls.md",
         "Iteration over container" => "iteration.md",
         "Low-level API" => "low_level.md",
-        # "Release Notes" => "release_notes.md"
+        "Release Notes" => "release-notes.md"
     ],
     warnonly = true,
 )

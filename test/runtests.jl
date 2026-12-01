@@ -31,6 +31,3 @@ include("drawing.jl")
 # Need to check
 #include("interface.jl")
 #include("no_release.jl")
-
-# Under Testing refactoring
-#include("particle_info.jl")
