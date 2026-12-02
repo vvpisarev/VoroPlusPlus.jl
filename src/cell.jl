@@ -819,52 +819,82 @@ end
 end
 
 """
-    get_neighbors!(v::AbstractVector, vc::AbstractVoronoiCell)
+    __get_neighbors_raw!(v, cell::VoronoiCell)
 
-Fill `v` with neighbor IDs of the cell `vc`.
+Non-closure implementation of the face-neighbor extraction. Empties `v`, walks the
+    cell's edge table, and restores it afterwards. The caller is responsible for checking
+    cell validity.
 """
-function get_neighbors!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell)
-    if_valid(vc, empty!(v)) do cell
-        p = __cxxwrap_p(cell)
-        nu = UnsafeIndexable(__get_nu(cell))
-        ed = UnsafeIndexable(__get_ed(cell))
-        ne = UnsafeIndexable(__get_ne(cell))
-        for i in one(p)+true:p
-            nu_i = nu[i]
-            for j in OneTo(nu_i)
-                k = ed[i,j] + true
-                if k > zero(k)
-                    push!(v, ne[i,j])
-                    ed[i,j] = -k
-                    l = __cycle_up(nu, ed[i,j + nu_i]+true, k)
-                    while true
-                        m = ed[k,l] + true
-                        ed[k,l] = -m
-                        l = __cycle_up(nu, ed[k,l+nu[k]]+true, m)
-                        k = m
-                        k == i && break
-                    end
+function __get_neighbors_raw!(v::AbstractVector{<:Integer}, cell::VoronoiCell)
+    empty!(v)
+    p = __cxxwrap_p(cell)
+    nu = UnsafeIndexable(__get_nu(cell))
+    ed = UnsafeIndexable(__get_ed(cell))
+    ne = UnsafeIndexable(__get_ne(cell))
+    for i in one(p)+true:p
+        nu_i = nu[i]
+        for j in OneTo(nu_i)
+            k = ed[i,j] + true
+            if k > zero(k)
+                push!(v, ne[i,j])
+                ed[i,j] = -k
+                l = __cycle_up(nu, ed[i,j + nu_i]+true, k)
+                while true
+                    m = ed[k,l] + true
+                    ed[k,l] = -m
+                    l = __cycle_up(nu, ed[k,l+nu[k]]+true, m)
+                    k = m
+                    k == i && break
                 end
             end
         end
-        __reset_edges!(cell, p, nu, ed)
-        return v
+    end
+    __reset_edges!(cell, p, nu, ed)
+    return v
+end
+
+"""
+    get_neighbors!(v::AbstractVector, vc::AbstractVoronoiCell)
+
+Fill `v` with the neighbor **internal indices** stored in the cell `vc` (one per face).
+    Real particle faces carry the internal particle ID `1..N`; non-positive values denote
+    container-boundary or wall faces (the six initial box faces are `-1..-6`; walls use
+    their wall ID, default `-99`). Use [`user_ids`](@ref)`(tess)[id]` or the translated
+    overload `get_neighbors!(v, vc, tess)` to obtain user IDs.
+"""
+function get_neighbors!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell)
+    if_valid(vc, empty!(v)) do cell
+        return __get_neighbors_raw!(v, cell)
     end
 end
 
 """
     neighbors(vc::AbstractVoronoiCell) -> Vector{Int32}
+    neighbors(vc::AbstractVoronoiCell, tess::Tessellation) -> Vector{Int32}
 
-Return a vector of neighbor IDs of the cell `vc`.
+Return the neighbor IDs of the cell `vc`. Without a tessellation the values are the
+    **internal indices** stored in the cell (positive = particle face, non-positive =
+    container boundary or wall). With a tessellation the returned values are **user IDs**,
+    translated through [`user_ids`](@ref)`(tess)`; boundary and wall faces are omitted.
+    `vc` must come from `tess` (or a region/subset of it) for the translation to be
+    meaningful.
 """
 function neighbors(vc::AbstractVoronoiCell)
     return get_neighbors!(Int32[], vc)
 end
 
+function neighbors(vc::AbstractVoronoiCell, tess::Tessellation)
+    return get_neighbors!(Int32[], vc, tess)
+end
+
 """
     append_neighbors!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell)
+    append_neighbors!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell, tess::Tessellation)
 
-Append the neighbor IDs of the cell `vc` to the array `v`.
+Append the neighbor IDs of the cell `vc` to the array `v`. Without a tessellation the
+    appended values are the **internal indices** stored in the cell (positive = particle
+    face, non-positive = container boundary or wall). With a tessellation they are
+    translated to **user IDs** and boundary/wall faces are omitted.
 """
 function append_neighbors!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell)
     if_valid(vc, v) do cell
@@ -898,6 +928,40 @@ end
 function get_neighbors!(v::StdVector{Int32}, vc::AbstractVoronoiCell)
     if_valid(vc, empty!(v)) do cell
         __cxxwrap_neighbors!(v, cell)
+    end
+    return v
+end
+
+"""
+    get_neighbors!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell, tess::Tessellation)
+
+Fill `v` with the **user IDs** of the particle neighbors of `vc`, translating the internal
+    indices through [`user_ids`](@ref)`(tess)`. Non-positive (boundary/wall) faces are
+    omitted.
+"""
+function get_neighbors!(
+    v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell, tess::Tessellation,
+)
+    internal = get_neighbors!(Int32[], vc)
+    empty!(v)
+    for id in internal
+        id > 0 && push!(v, __user_id(tess, id))
+    end
+    return v
+end
+
+"""
+    append_neighbors!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell, tess::Tessellation)
+
+Append the **user IDs** of the particle neighbors of `vc` to `v`, translating the internal
+    indices through [`user_ids`](@ref)`(tess)`. Boundary faces and walls are omitted.
+"""
+function append_neighbors!(
+    v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell, tess::Tessellation,
+)
+    internal = get_neighbors!(Int32[], vc)
+    for id in internal
+        id > 0 && push!(v, __user_id(tess, id))
     end
     return v
 end

@@ -22,8 +22,10 @@ module VoroPlusPlus
     export voronoi_tessellation
     export bounding_box, periodicity, ordering
     export max_radius
-    export add_point!
+    export add_point!, user_ids
     export isinside
+    export nearest_particle
+    export compute_ghost_cell!
     export read_particles, read_polydisperse_particles, read_particles!
     export draw_particles, draw_cells_gnuplot
     export draw_particles_pov
@@ -67,6 +69,9 @@ module VoroPlusPlus
     export plane_intersects
     export draw_gnuplot
     export if_valid
+
+    # Sibson (natural-neighbor) interpolation
+    export SibsonInterpolator, sibson_weights, sibson_weights!, interpolate, interpolate!
 
     # Functions for Container Periodic Poly (conprdply) Class
     # export Container_Periodic_Poly
@@ -113,6 +118,7 @@ module VoroPlusPlus
 
         include("config.jl")
         include("nested_ptr.jl")
+        include("particle_index.jl")
         include("tessellation.jl")
         include("particle_info.jl")
         include("file_import.jl")
@@ -121,6 +127,7 @@ module VoroPlusPlus
         include("iteration.jl")
         include("subset.jl")
         include("walls.jl")
+        include("interpolation.jl")
         include("parallel/tessellation.jl")
 
         function __init__()

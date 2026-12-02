@@ -57,6 +57,15 @@ reset_to_octahedron!
 cut_by_particle_position!
 ```
 
+## Ghost cells
+
+A ghost cell is the Voronoi cell of a particle that is not part of the tessellation. It is
+    used by the natural-neighbor interpolation code and is available on the public API:
+
+```@docs
+compute_ghost_cell!
+```
+
 ## Properties of Voronoi cells
 
 ### Cell statistics
@@ -124,6 +133,20 @@ get_face_orders!
 
 ### Neighbors
 
+`neighbors(vc)`, `get_neighbors!(v, vc)` and `append_neighbors!(v, vc)` return the
+    **internal** particle indices stored in the cell: `1..N` for real particle faces and
+    non-positive values for container-boundary or wall faces (the six initial box faces
+    are `-1..-6`; walls use their wall ID, default `-99`). This is the only information a
+    Voro++ cell retains; it does not know which container it belongs to.
+
+To work with user IDs, use the tessellation-aware overloads, which translate through
+    [`user_ids`](@ref) and omit boundary/wall faces:
+
+```julia
+neighbors(cell, tess)               # user IDs
+get_neighbors!(buffer, cell, tess)  # fill a buffer with user IDs
+```
+
 ```@docs
 neighbors
 
@@ -165,5 +188,7 @@ the sections above.
 
 ```@docs
 draw_gnuplot(::IO, ::VoronoiCell)
+
+draw_pov_mesh(::IO, ::VoronoiCell)
 ```
 

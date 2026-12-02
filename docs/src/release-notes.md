@@ -1,6 +1,77 @@
 # Version history
 
-## Version 0.3.0 (unreleased)
+## Version 0.3.0
+
+### Internal-ID tessellation model
+
+Voro++ now receives sequential **internal** particle IDs `1..N` in insertion order. The
+    user-provided IDs are stored separately in `Tessellation.user_ids` and never overwrite
+    each other, so duplicate user IDs are supported (they were previously silently
+    ambiguous for neighbor-based algorithms).
+
+- New `user_ids(tess)` returns the internal→user ID vector.
+- `add_point!(tess, id, pos)` keeps its meaning: `id` is a **user** ID. New convenience
+  overloads `add_point!(tess, pos)` and `add_point!(tess, pos, r)` default the user ID to
+  the next internal ID.
+- `empty!` clears `user_ids` in place, so `Subset`s and caches which alias it stay valid.
+- `Particle.id`, container iteration, `eachparticle`, `Subset` iteration,
+  `nearest_particle`, `draw_particles`, `draw_particles_pov` and `draw_gnuplot` report
+  **user IDs**, exactly as before the refactor.
+- `neighbors`, `get_neighbors!`, `append_neighbors!` and `face_neighbors` report
+  **internal indices** (positive = particle face, non-positive = container boundary or
+  wall). A Voro++ cell has no container reference, so these cannot be translated in
+  place. New tessellation-aware overloads `neighbors(cell, tess)`,
+  `get_neighbors!(v, cell, tess)` and `append_neighbors!(v, cell, tess)` return user IDs
+  and drop boundary/wall faces.
+- `draw_particles` and `draw_particles_pov` are now implemented in Julia so their IDs are
+  user IDs; the text/POV layout is unchanged. Their particle order follows the
+  tessellation's iteration order (`InsertionOrder()` is now honored; before, the C++
+  writers always used block order).
+- `nearest_particle` and `compute_ghost_cell!` are now exported.
+- `add_wall!(tess, wall)` now retains the wall object in the tessellation. Voro++ stores
+  only a non-owning `wall*`, so a temporary Julia wall object could previously be
+  garbage-collected and leave a dangling pointer (observed as a segfault in
+  `point_inside`/ghost-cell queries). Raw containers still require the caller to keep the
+  wall alive.
+
+### Natural-neighbor (Sibson) interpolation
+
+- New `SibsonInterpolator(tess)`, `sibson_weights(ip, xq)` / `sibson_weights(tess, xq)`
+  and `interpolate(ip, values, xq)` (see the new
+  "Natural-neighbor interpolation" documentation page).
+- Weights are the natural-neighbor coordinates `stolen / volume(ghost cell)`, normalized
+  by default; `normalize=false` returns the raw coordinates.
+- Works on periodic and non-periodic `Container` and `ContainerPoly` tessellations;
+  polydisperse queries accept a fourth coordinate or `rq=`.
+- `interpolate(ip, values, xq)` is allocation-free after the first query with a persistent
+  interpolator. It accumulates `values[i] * stolen_i` and the stolen-volume sum directly,
+  with no weight array.
+- New mutating `sibson_weights!(w, ip, xq)` and
+  `sibson_weights!(ids, w, ip, xq)` fill caller-provided buffers and return the number of
+  natural neighbors; the `Vector` forms reuse capacity and are allocation-free after the
+  first call. `sibson_weights` without output buffers still allocates independent arrays.
+- Normalized weights now divide by the sum of the stolen volumes rather than the ghost-cell
+  volume. The two agree when the partition is exact, but the sum is more robust for a query
+  very close to a particle. `normalize=false` keeps the raw geometric coordinate
+  `stolen_i / volume(ghost)`.
+- `interpolate` throws `ArgumentError` on an empty tessellation or with an empty values
+  dictionary instead of returning a possibly differently-typed zero. Its accumulator type
+  is `Base.promote_op(*, eltype(values), Float64)`, so scalar, integer and static-array
+  values are supported with a stable return type.
+- New `interpolate(ip, values::AbstractArray, xq)` for array-valued particle data: the
+  last dimension of `values` indexes particles and the result has shape
+  `size(values)[1:end-1]`.
+- New `interpolate!(results, ip, values, xs)` for batch interpolation over a vector of
+  query points. The array form fills `results[..., i]` directly; the vector form fills
+  scalar `results[i]`.
+- New single-query preallocated form
+  `interpolate!(buf::AbstractArray{A,M}, ip, values::AbstractArray{B,N}, q)` with
+  `M == N - 1`, writing the interpolation of one slice into `buf`.
+- The new internal `VoroPlusPlus.ParticleIndex` caches particle positions, block
+  coordinates and cell volumes in the tessellation. It is rebuilt in place (using the
+  safe unordered iterator) and invalidated by `add_point!` / `empty!` / `add_wall!`.
+
+### Other changes
 
 - `get_face_vertices!` and `face_vertices` now use 1-based vertex indices, matching
   `vertex_positions`; previously they returned 0-based indices. The `StdVector`
@@ -11,6 +82,20 @@
   `get_faces!`, `face_neighbors`, `face_neighbor`, `normal`, `area`, and
   `centroid(p::Polygon)` methods. A new `get_face_vertices!(vertices, offsets, vc)`
   overload returns face offsets and concatenated vertex indices separately.
+
+### Breaking changes
+
+| Before (0.2.x) | After (0.3.0) |
+|---|---|
+| `Particle.id` / iteration IDs were the values passed to Voro++ | same public meaning: **user IDs** (translated from internal IDs) |
+| `neighbors(vc)` returned values usable as user IDs (IDs were unique) | returns **internal indices**; use `neighbors(vc, tess)` or `user_ids(tess)[ids]` |
+| `draw_particles` / `draw_particles_pov` used C++ writers with block order | Julia writers with tessellation ordering; IDs are user IDs |
+| duplicate user IDs made neighbor-based algorithms ambiguous | supported: internal IDs are unique |
+
+### Dependencies
+
+- No wrapper/JLL changes.
+
 
 ## Version 0.2.2
 

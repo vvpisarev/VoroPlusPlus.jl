@@ -82,6 +82,7 @@ mutable struct Subset{C<:AbstractContainer}
     shift::SVector{3,Float64}
     bounds_test::Bool
     cell::Union{Nothing,CheckedVoronoiCell}
+    user_ids::Union{Nothing,Vector{Int32}}
 end
 
 """
@@ -110,8 +111,12 @@ end
 Create a region-restricted iterator over the container of `tess`. No query region is set
     yet; use `sphere_region`/`box_region` or `VoroPlusPlus.reset_to_sphere!`/`reset_to_box!`
     before iterating.
+
+A `Subset` created from a [`Tessellation`](@ref) translates internal particle IDs to
+    user IDs when iterating; one created from a raw container reports the IDs stored in
+    that container (the low-level escape hatch).
 """
-function Subset(con::C) where {C<:AbstractContainer}
+function Subset(con::C, uids::Union{Nothing,Vector{Int32}}) where {C<:AbstractContainer}
     __check_subset_container(con)
     return Subset{C}(
         con,
@@ -120,10 +125,21 @@ function Subset(con::C) where {C<:AbstractContainer}
         zero(SVector{3,Float64}),
         true,
         nothing,
+        uids,
     )
 end
 
-Subset(tess::Tessellation) = Subset(__raw(tess))
+Subset(con::AbstractContainer) = Subset(con, nothing)
+
+Subset(tess::Tessellation) = Subset(__raw(tess), tess.user_ids)
+
+"""
+    user_ids(s::Subset)
+
+Return the user-ID translation vector used by `s`, or `nothing` for subsets of raw
+    containers.
+"""
+user_ids(s::Subset) = s.user_ids
 
 """
     __subset_point(pos, what)
@@ -389,7 +405,8 @@ end
 
 function __subset_particle(s::Subset, loop = s.loop)
     (; x, y, z, r, id) = __cxxwrap_particle_info(loop)
-    return Particle(s.con, (id, x, y, z, r))
+    uid = s.user_ids === nothing ? id : s.user_ids[Int(id)]
+    return Particle(s.con, (uid, x, y, z, r))
 end
 
 function Base.iterate(s::Subset)

@@ -56,7 +56,11 @@ end
 """
     face_neighbor(p::Polygon)
 
-Return the neighbor ID associated with the face `p` (negative for boundary faces).
+Return the neighbor index associated with the face `p`. This is the **internal** particle
+    index stored by Voro++: positive for real particle faces, non-positive for container
+    boundary or wall faces (the six initial box faces are `-1..-6`; walls use their wall
+    ID, default `-99`). Use `user_ids(tess)[id]` to translate a positive index to a user
+    ID.
 """
 face_neighbor(p::Polygon) = p._neigh_id
 
@@ -70,8 +74,8 @@ The decomposition is exposed as an `AbstractVector` of faces in the same order a
 [`face_orders`](@ref), [`normals`](@ref), and [`neighbors`](@ref); `vf[i]` is the
 `i`-th face. Vertex positions are given in cell-local coordinates, the same as
 [`vertex_positions`](@ref), and the vertex indices referenced by the faces are
-1-based indices into that vector. Neighbor IDs follow [`neighbors`](@ref), so
-negative IDs denote faces on the boundary of the container.
+1-based indices into that vector. Neighbor indices follow [`neighbors`](@ref) and are
+**internal** indices (positive = particle face, non-positive = container boundary or wall).
 
 Use [`get_faces!`](@ref) to refill an existing object and [`VoroPlusPlus.VoronoiFaces`](@ref)
 `(vc)` to build one from a cell. The type is documented but not exported.
@@ -108,8 +112,9 @@ vertex_positions(vf::VoronoiFaces) = vf._vertices
 """
     face_neighbors(vf::VoronoiFaces)
 
-Return the neighbor IDs of the faces of `vf`, in face order. Negative IDs denote
-boundary faces.
+Return the neighbor indices of the faces of `vf`, in face order. The values are the
+**internal** indices stored by Voro++ (positive = particle face, non-positive = container
+boundary or wall).
 """
 face_neighbors(vf::VoronoiFaces) = vf._neighbors
 

@@ -1,10 +1,29 @@
 """
-    add_wall!(con::Union{AbstractContainer,AbstractTessellation}, w::AbstractWall)
+    add_wall!(con::Union{AbstractContainer,Tessellation}, w::AbstractWall)
 
 Add wall `w` to container `con`.
+
+For a [`Tessellation`](@ref), the wall object is retained in `con` so that the C++
+    container's non-owning `wall*` cannot dangle (Voro++ does not copy the wall). Adding a
+    wall also invalidates the cached [`ParticleIndex`](@ref), because wall cuts change the
+    cell volumes cached there. For a raw container, the caller is responsible for keeping
+    `w` alive for as long as the container is used.
+
+Walls are not removed by `empty!`.
+
+The wall ID must be non-positive (the Voro++ default is `-99`): cell face records share
+    the integer space with particle internal IDs, so a positive wall ID would be
+    indistinguishable from a particle in `neighbors` and interpolation.
 """
-function add_wall!(con::Union{AbstractContainer,Tessellation}, w::AbstractWall)
+function add_wall!(con::Tessellation, w::AbstractWall)
+    push!(con.walls, w)
     __cxxwrap_add_wall!(__raw(con), w)
+    empty!(con.index)
+    return con
+end
+
+function add_wall!(con::AbstractContainer, w::AbstractWall)
+    __cxxwrap_add_wall!(con, w)
     return con
 end
 

@@ -6,13 +6,59 @@ A singleton type to denote the lack of a specific order of iteration over a Voro
 """
 struct UnspecifiedOrder<:ContainerIterationOrder end
 
+"""
+    Tessellation(con::AbstractContainer[, ordering])
+
+A tessellation wraps a raw Voro++ container together with its iteration order. Particle
+    IDs passed to Voro++ are sequential *internal* IDs (`1..N`, insertion order); the
+    user-provided IDs are stored in the separate `user_ids` vector. See
+    [`user_ids`](@ref) and `neighbors` for the translation rules.
+
+The type is documented but not exported; create tessellations with
+    [`voronoi_tessellation`](@ref), [`read_particles`](@ref),
+    [`polydisperse_container`](@ref) or `Tessellation(container)`.
+
+Populate a `Tessellation` through [`add_point!`](@ref): the length of `user_ids` is the
+    particle count used by the interpolation cache, and the low-level `__cxxwrap_put!`
+    bindings bypass it.
+"""
 mutable struct Tessellation{C<:AbstractContainer, O<:ContainerIterationOrder}<:AbstractTessellation{C}
     const con::C
     ord::O
+    const user_ids::Vector{Int32}
+    const index::ParticleIndex
+    const walls::Vector{AbstractWall}
+end
+
+function Tessellation(con::C, ord::O) where {C<:AbstractContainer, O<:ContainerIterationOrder}
+    return Tessellation{C,O}(con, ord, Int32[], ParticleIndex(), AbstractWall[])
 end
 
 function Tessellation(con::AbstractContainer)
     return Tessellation(con, UnspecifiedOrder())
+end
+
+"""
+    user_ids(con::Tessellation) -> Vector{Int32}
+
+Return the vector mapping sequential internal particle IDs to user-provided IDs:
+    `user_ids(con)[i]` is the user ID of the internal particle `i`.
+
+The vector is owned by `con` and must not be mutated. It is cleared in place by
+    `empty!(con)` (so objects which alias it, such as [`Subset`](@ref), stay valid), and
+    extended by [`add_point!`](@ref). Its length is the particle count and is maintained
+    in `O(1)`; Voro++'s `total_particles()` performs a sweep instead.
+"""
+user_ids(con::Tessellation) = con.user_ids
+
+"""
+    __user_id(con::Tessellation, internal)
+
+Translate an internal particle ID to its user ID.
+"""
+@propagate_inbounds function __user_id(con::Tessellation, internal::Integer)
+    @boundscheck checkbounds(con.user_ids, internal)
+    return @inbounds con.user_ids[internal]
 end
 
 """
@@ -348,20 +394,38 @@ end
 
 """
     add_point!(con::Tessellation, id, (x, y, z[, r]))
+    add_point!(con::Tessellation, (x, y, z[, r]))
+    add_point!(con::Tessellation, (x, y, z), r)
 
 Add a point to a tessellation `con`.
 # Arguments:
 * `con::Tessellation`
-* `id::Integer`: must be convertible to `Int32`
+* `id::Integer`: user-provided ID; must be convertible to `Int32`. If omitted, the
+    next internal ID (i.e. the current number of particles plus one) is used.
 * `(x, y, z)::Real`: coordinates of the particle to insert
 * `r::Real`: radius (only for polydisperse containers, ignored for monodisperse containers)
+
+The ID passed here is the *user* ID. Voro++ always receives sequential internal IDs
+    `1..N`; the mapping is kept in [`user_ids`](@ref). Adding a particle invalidates any
+    cached [`VoroPlusPlus.ParticleIndex`](@ref) (and therefore lazily rebuilds
+    interpolators on their next query).
+
+!!! warning
+    Voro++ silently ignores points outside a non-periodic container, and the wrapper
+    cannot detect that after `put`. Such a point still consumes an internal ID, leaving a
+    gap in the sequence. Check [`isinside`](@ref) first if this matters; the
+    file-import helpers already filter and warn.
 """
 @propagate_inbounds function add_point!(con::Tessellation{<:Container}, id::Integer, pos)
     @boundscheck if length(pos) != 3
         throw(ArgumentError("Can only add 3-dimensional points to a VoroPlusPlus Container"))
     end
-    x, y, z = pos
-    __add_point!(con.con, con.ord, Int32(id), Float64.((x, y, z))...)
+    x, y, z = Float64.(Tuple(pos))
+    uid = Int32(id)
+    internal = Int32(length(con.user_ids) + 1)
+    __add_point!(con.con, con.ord, internal, x, y, z)
+    push!(con.user_ids, uid)
+    empty!(con.index)
     return con
 end
 
@@ -369,8 +433,12 @@ end
     @boundscheck if length(posr) != 4
         throw(ArgumentError("Can only add 3-dimensional points and radius to a polydisperse VoroPlusPlus Container"))
     end
-    x, y, z, r = posr
-    __add_point!(con.con, con.ord, Int32(id), Float64.((x, y, z, r))...)
+    x, y, z, r = Float64.(Tuple(posr))
+    uid = Int32(id)
+    internal = Int32(length(con.user_ids) + 1)
+    __add_point!(con.con, con.ord, internal, x, y, z, r)
+    push!(con.user_ids, uid)
+    empty!(con.index)
     return con
 end
 
@@ -380,9 +448,26 @@ end
     @boundscheck if length(pos) != 3
         throw(ArgumentError("Can only add 3-dimensional points and radius to a polydisperse VoroPlusPlus Container"))
     end
-    x, y, z = pos
-    __add_point!(con.con, con.ord, Int32(id), Float64.((x, y, z, r))...)
+    x, y, z = Float64.(Tuple(pos))
+    rr = Float64(r)
+    uid = Int32(id)
+    internal = Int32(length(con.user_ids) + 1)
+    __add_point!(con.con, con.ord, internal, x, y, z, rr)
+    push!(con.user_ids, uid)
+    empty!(con.index)
     return con
+end
+
+@propagate_inbounds function add_point!(con::Tessellation{<:Container}, pos)
+    return add_point!(con, length(con.user_ids) + 1, pos)
+end
+
+@propagate_inbounds function add_point!(con::Tessellation{<:ContainerPoly}, posr)
+    return add_point!(con, length(con.user_ids) + 1, posr)
+end
+
+@propagate_inbounds function add_point!(con::Tessellation{<:ContainerPoly}, pos, r::Real)
+    return add_point!(con, length(con.user_ids) + 1, pos, r)
 end
 
 """
@@ -398,7 +483,9 @@ end
 """
     empty!(con::Union{Tessellation,AbstractContainer})
 
-Delete all data in container and return the container.
+Delete all particles in the container and return the container. Any walls that were added
+    are kept (Voro++ `clear()` does not remove them); `Tessellation` also keeps the
+    Julia-side wall references alive.
 """
 function Base.empty!(con::AbstractContainer)
     __cxxwrap_clear!(con)
@@ -408,13 +495,15 @@ end
 function Base.empty!(con::Tessellation{C,O}) where {C,O}
     __cxxwrap_clear!(__raw(con))
     con.ord = O()
+    empty!(con.user_ids)
+    empty!(con.index)
     return con
 end
 
 """
     ordering(con::Union{Tessellation,AbstractContainer{})
 
-Return the object representing ordering of the tessellation or `UnspecifiedOrder()` for 
+Return the object representing ordering of the tessellation or `UnspecifiedOrder()` for
     any raw container.
 """
 ordering(con::Tessellation) = con.ord
@@ -462,8 +551,8 @@ end
 """
     nearest_particle(con::Tessellation, pos)
 
-Return the ID and position of the particle nearest to the position `pos`.
-    The position is `NaN` if the search did not succeed.
+Return the particle nearest to the position `pos` as a [`Particle`](@ref). Its `id` is the
+    user-provided ID. The position is `NaN` if the search did not succeed.
 
 The return is always a `Particle` without radius information, even
     for polydisperse tessellation, because the radius is not exposed upstream
@@ -477,8 +566,9 @@ function nearest_particle(con::Tessellation, pos)
     xx, yy, zz = Float64.((tx, ty, tz))
     (; x, y, z, r, id) = __cxxwrap_find_voronoi_cell(__raw(con), xx, yy, zz)
     if r > 0
-        return Particle(id, SVector(x, y, z), nothing)
+        return Particle(__user_id(con, id), SVector(x, y, z), nothing)
     else
+        # Failure sentinel: keep the raw ID, the position is NaN.
         return Particle(id, SVector(NaN, NaN, NaN), nothing)
     end
 end
@@ -605,20 +695,56 @@ end
 """
     draw_particles_pov(path::AbstractString, con::Tessellation)
 
-Export the particles in POV-Ray format.
+Export the particles in POV-Ray format. The `// id ...` comment of each sphere contains
+    the user-provided particle ID.
 """
-function draw_particles_pov(path::AbstractString, con::Tessellation)
-    __cxxwrap_draw_particles_pov(__raw(con), path)
+function draw_particles_pov(path::AbstractString, con::Tessellation{<:Container})
+    open(path, "w") do io
+        fmt = Format("// id %d\nsphere{<%g,%g,%g>,s}\n")
+        for pt in eachparticle(con)
+            (; id, pos) = pt
+            format(io, fmt, id, pos[1], pos[2], pos[3])
+        end
+    end
+    return nothing
+end
+
+function draw_particles_pov(path::AbstractString, con::Tessellation{<:ContainerPoly})
+    open(path, "w") do io
+        fmt = Format("// id %d\nsphere{<%g,%g,%g>,%g}\n")
+        for pt in eachparticle(con)
+            (; id, pos, radius) = pt
+            format(io, fmt, id, pos[1], pos[2], pos[3], radius)
+        end
+    end
     return nothing
 end
 
 """
     draw_particles(path::AbstractString, con::Tessellation)
 
-Export the particles information in text format.
+Export the particle IDs and positions in text format, one `id x y z` line per particle
+    (plus the radius for polydisperse tessellations). The IDs are the user-provided IDs.
 """
-function draw_particles(path::AbstractString, con::Tessellation)
-    __cxxwrap_draw_particles(con.con, path)
+function draw_particles(path::AbstractString, con::Tessellation{<:Container})
+    open(path, "w") do io
+        fmt = Format("%d %g %g %g\n")
+        for pt in eachparticle(con)
+            (; id, pos) = pt
+            format(io, fmt, id, pos[1], pos[2], pos[3])
+        end
+    end
+    return nothing
+end
+
+function draw_particles(path::AbstractString, con::Tessellation{<:ContainerPoly})
+    open(path, "w") do io
+        fmt = Format("%d %g %g %g %g\n")
+        for pt in eachparticle(con)
+            (; id, pos, radius) = pt
+            format(io, fmt, id, pos[1], pos[2], pos[3], radius)
+        end
+    end
     return nothing
 end
 
@@ -657,6 +783,6 @@ function draw_pov(
     end
     if particles
         pts_path = astcnt > 0 ? replace(fmask, '*' => "pts") : fmask * "_pts.pov"
-        __cxxwrap_draw_particles_pov(raw_con, pts_path)
+        draw_particles_pov(pts_path, con)
     end
 end

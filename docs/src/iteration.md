@@ -3,6 +3,33 @@
 Iteration over a `Container` gives pairs `particle => cell` where `particle` is a struct
     holding integer ID, position and (optionally) radius, `cell` is a `CheckedVoronoiCell`. 
 
+## Particle IDs
+
+`Particle.id` is always the **user-provided ID**. Voro++ itself stores sequential internal
+    IDs (`1..N`, insertion order); the mapping is kept in [`user_ids`](@ref) and applied
+    transparently by iteration, `eachparticle`, `Subset` iteration and
+    [`nearest_particle`](@ref).
+
+Cell face records are the one exception. A `Voro++` cell stores only the plane ID it was
+    given at the cut, not a container reference, so the direct cell API
+    (`neighbors`, `get_neighbors!`, `append_neighbors!`, `face_neighbors`) reports
+    **internal indices**: positive values are real particle faces, non-positive values are
+    container-boundary or wall faces (the six initial box faces are `-1..-6`; walls use
+    their wall ID, default `-99`). Translate them explicitly, or use the
+    tessellation-aware overloads:
+
+```julia
+for (particle, cell) in tess
+    internal = neighbors(cell)                       # internal indices
+    uids = neighbors(cell, tess)                     # user IDs, boundary/wall faces dropped
+    manual = [user_ids(tess)[i] for i in internal if i > 0]
+    @assert uids == manual
+end
+```
+
+The internal IDs are unique even if user IDs repeat, so neighbor-based algorithms are not
+    affected by duplicate user IDs.
+
 ## Data sharing between iterations
 
 `CheckedVoronoiCell` is a mutable container. Upon iteration, the same object is reused 
@@ -48,6 +75,14 @@ That is rarely needed in a typical workflow but may be used if the tessellation 
 
 In some cases, you don't need either cell information or particle information. Then, use 
     `eachparticle` and `eachcell` functions.
+
+```@docs
+eachparticle(::VoroPlusPlus.Tessellation)
+
+eachcell(::VoroPlusPlus.Tessellation)
+
+VoroPlusPlus.Particle
+```
 
 ### Example
 ```julia

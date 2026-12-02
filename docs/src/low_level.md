@@ -67,6 +67,12 @@ The wrapper also maps several helper structs: `box_bounds` → `CxxBoxBounds`, `
 | `voronoicell` | Intentionally not exported; `VoronoiCell` is the only cell type. Consequently the fixed-shape helper `voronoicell::init_l_shape()` is unavailable. |
 | Base and internal classes | Not mapped; see the table at the end of this page. |
 
+```@docs
+VoroPlusPlus.AbstractContainer
+
+VoroPlusPlus.Container
+```
+
 ## `container` and `container_poly`
 
 `Container` wraps `container`, and `ContainerPoly` wraps `container_poly`. The two
@@ -108,6 +114,13 @@ adds a radius to every particle and exposes the real `max_radius` member.
 | `add_wall` | `void add_wall(wall &w)` for `wall_plane`, `wall_sphere`, `wall_cylinder`, and `wall_cone` | `__cxxwrap_add_wall!(con, w)` | ✅ both for the four concrete wall types |
 | `point_inside_walls` | `bool point_inside_walls(double x, double y, double z)` | `__cxxwrap_point_inside_walls(con, x, y, z)` | ✅ both |
 | `apply_walls` | `template<class c_class> bool apply_walls(c_class &c, double x, double y, double z)` | `__cxxwrap_apply_walls!(vc, con, x, y, z)` | ✅ both |
+
+!!! note "Raw IDs are internal IDs"
+    The raw `__cxxwrap_put!` and loop bindings operate on the IDs Voro++ actually stores.
+    In a [`Tessellation`](@ref) these are the sequential **internal** IDs `1..N`; the
+    user-provided IDs live in `Tessellation.user_ids`. Prefer [`add_point!`](@ref) and the
+    high-level iteration API, which translate for you. Raw `put` calls bypass the
+    user-ID bookkeeping and the `ParticleIndex` invalidation.
 
 ### Not exported for `container` and `container_poly`
 

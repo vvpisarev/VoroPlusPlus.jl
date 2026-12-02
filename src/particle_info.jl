@@ -1,3 +1,10 @@
+"""
+    Particle
+
+Particle data reported by iteration and [`nearest_particle`](@ref): `id` is the
+    user-provided ID, `pos` is the stored position, and `radius` is `nothing` for
+    monodisperse tessellations or the particle radius for `ContainerPoly`.
+"""
 struct Particle{T<:Union{Nothing,Float64}}
     id::Int32
     pos::SVector{3,Float64}
@@ -32,6 +39,11 @@ end
 function Particle(::ContainerPoly, pinfo::CxxParticleInfo)
     (; id, x, y, z, r) = pinfo
     return Particle{Float64}(id, (x, y, z), r)
+end
+
+function Particle(con::Tessellation, pinfo::CxxParticleInfo)
+    (; x, y, z, r, id) = pinfo
+    return Particle(__raw(con), (__user_id(con, id), x, y, z, r))
 end
 
 Particle(con::Tessellation, itr...) = Particle(__raw(con), itr...)

@@ -15,6 +15,10 @@ polydisperse_container
 `VoroPlusPlus.Tessellation` encapsulates `container` or `container_poly` object 
 from Voro++ with an ordering object.
 
+```@docs
+VoroPlusPlus.Tessellation
+```
+
 ## Creating a tessellation over pre-specified points
 
 ### Pass coordinates as array
@@ -27,6 +31,8 @@ VoroPlusPlus.voronoi_tessellation
 read_particles
 
 read_polydisperse_particles
+
+read_particles!
 ```
 
 ## Particle ordering
@@ -48,6 +54,33 @@ VoroPlusPlus.InsertionOrder
 VoroPlusPlus.UnspecifiedOrder
 ```
 
+## Particle IDs
+
+A `Tessellation` keeps two ID spaces:
+
+* **Internal IDs** are the sequential IDs `1..N` passed to Voro++. They are assigned by
+  [`add_point!`](@ref) in insertion order and are the values stored in Voro++'s cell
+  records.
+* **User IDs** are the IDs supplied by the caller (through the `id=` keyword of
+  `voronoi_tessellation`, through a particle file, or as the second argument of
+  `add_point!`). They are stored in a separate Julia vector and may repeat.
+
+Public APIs that return a `Particle` — container iteration, `eachparticle`, `Subset`
+    iteration, [`nearest_particle`](@ref), and the drawing helpers — report **user IDs**.
+    The cell-level neighbor APIs (`neighbors`, `get_neighbors!`, `append_neighbors!`,
+    `face_neighbors`) report **internal indices**, because a Voro++ cell does not carry a
+    reference to its container; translate them with [`user_ids`](@ref) or use the
+    tessellation-aware overloads (`neighbors(cell, tess)`, which drop non-positive
+    boundary/wall entries).
+
+The internal IDs are unique even when user IDs are not, which is what allows
+    neighbor-based algorithms (natural-neighbor interpolation in particular) to work with
+    duplicate user IDs.
+
+```@docs
+user_ids
+```
+
 ## Geometric properties of a container
 
 ```@docs
@@ -56,6 +89,14 @@ bounding_box
 periodicity
 
 max_radius
+
+total_particles
+
+ordering
+
+isinside
+
+nearest_particle
 ```
 
 ## Adding particles to the tessellation
@@ -70,4 +111,10 @@ add_point!
 draw_gnuplot
 
 draw_pov
+
+draw_particles
+
+draw_particles_pov
+
+draw_cells_gnuplot
 ```
