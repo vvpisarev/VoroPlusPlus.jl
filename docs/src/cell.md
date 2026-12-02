@@ -132,6 +132,35 @@ get_neighbors!
 append_neighbors!
 ```
 
+### Faces as objects
+
+`VoronoiFaces` stores the complete face geometry of a cell and exposes it as an
+`AbstractVector` of `Polygon` faces, in the same order as `face_orders`, `normals`,
+and `neighbors`. Each `Polygon` is itself an `AbstractVector` of vertex positions, so
+it can be indexed, iterated, and broadcast like a vector of `SVector{3,Float64}`.
+The types are documented but not exported; use `VoroPlusPlus.VoronoiFaces` and
+`VoroPlusPlus.Polygon`.
+
+```@docs
+VoroPlusPlus.VoronoiFaces
+
+VoroPlusPlus.Polygon
+
+get_faces!
+
+face_neighbors
+
+face_neighbor
+
+normal
+
+area
+```
+
+`vertex_positions(vf::VoronoiFaces)` returns the stored vertex positions and
+`centroid(p::Polygon)` returns a face's area centroid; see the method docstrings in
+the sections above.
+
 ## Cell output
 
 ```@docs

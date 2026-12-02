@@ -1,3 +1,16 @@
+# Voro++'s face_vertices uses 0-based vertex indices; shift the indices of the
+# flat encoding, leaving each face's leading count untouched.
+function shift_face_vertex_indices(v, by)
+    w = Int.(v)
+    i = 1
+    while i <= length(w)
+        n = w[i]
+        w[i+1:i+n] .+= by
+        i += n + 1
+    end
+    return w
+end
+
 @testset "Cell Statistics" begin
     # Initialize the Voronoi cell to be a cube of side length 2, centered
     # on the origin
@@ -33,8 +46,29 @@
     @test vertices_matrix == vertex_positions!(zero(vertices_matrix), vc, (1, 1, 1)) .- 1
 
     @test get_face_perimeters!(Float64[], vc) == get_face_perimeters!(StdVector{Float64}(), vc)
-    @test get_face_vertices!(Int[], vc) == get_face_vertices!(StdVector{Int32}(), vc)
-    @info get_face_vertices!(Int[], vc)
+
+    fv = get_face_vertices!(Int[], vc)
+    @test get_face_vertices!(StdVector{Int32}(), vc) == fv
+
+    # The Julia traversal must match Voro++'s face_vertices, which is 0-based.
+    raw = StdVector{Int32}()
+    VoroPlusPlus.__cxxwrap_face_vertices!(raw, vc)
+    @test shift_face_vertex_indices(raw, 1) == fv
+
+    # The 1-based indices are directly usable to index vertex positions.
+    pos = vertex_positions(vc)
+    i = 1
+    for n in face_orders(vc)
+        @test fv[i] == n
+        idx = fv[i+1:i+n]
+        @test all(k -> 1 <= k <= length(pos), idx)
+        face = pos[idx]
+        nrm = cross(face[2] - face[1], face[3] - face[1])
+        @test all(abs(dot(nrm, q - face[1])) <= 1e-9 for q in face)
+        i += n + 1
+    end
+    @test i - 1 == length(fv)
+
     @test get_face_orders!(Int[], vc) == get_face_orders!(StdVector{Int32}(), vc)
 
     @test face_orders(vc) == [5, 4, 4, 4, 4, 4, 5]

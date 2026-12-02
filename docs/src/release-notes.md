@@ -1,5 +1,17 @@
 # Version history
 
+## Version 0.3.0 (unreleased)
+
+- `get_face_vertices!` and `face_vertices` now use 1-based vertex indices, matching
+  `vertex_positions`; previously they returned 0-based indices. The `StdVector`
+  overload of `get_face_vertices!` was removed (the generic path handles
+  `StdVector` buffers).
+- New `VoroPlusPlus.VoronoiFaces` and `VoroPlusPlus.Polygon` types (public, not
+  exported) exposing cell face geometry as an `AbstractVector` of faces, with
+  `get_faces!`, `face_neighbors`, `face_neighbor`, `normal`, `area`, and
+  `centroid(p::Polygon)` methods. A new `get_face_vertices!(vertices, offsets, vc)`
+  overload returns face offsets and concatenated vertex indices separately.
+
 ## Version 0.2.2
 
 - `max_radius` is now exported: it reports the real maximum particle radius for

@@ -1,6 +1,7 @@
 using VoroPlusPlus
 
 using CxxWrap
+using LinearAlgebra
 using Printf: Format, format
 using Random
 using StaticArrays
@@ -21,6 +22,7 @@ foreach(
 #Implemented
 include("basic.jl")
 include("cell_statistics.jl")
+include("faces.jl")
 include("tessellation_statistics.jl")
 include("iteration.jl")
 include("subset.jl")

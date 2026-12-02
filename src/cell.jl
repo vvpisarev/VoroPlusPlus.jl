@@ -950,6 +950,10 @@ function __compute_normal!(ed, nu, pts, i, j, k, tol)
         k = m
         k == i && break
     end
+    return __finish_normal(S, com, tol)
+end
+
+function __finish_normal(S::Hermitian, com::SVector{3,Float64}, tol::Real)
     vals, vecs = eigen(S)
 
     # Check threshold for numerical planarity
@@ -958,10 +962,9 @@ function __compute_normal!(ed, nu, pts, i, j, k, tol)
         if dot(nrm, com) < 0
             nrm = -nrm
         end
-    else
-        nrm = SVector(0.0, 0.0, 0.0)
+        return SVector{3,Float64}(nrm)
     end
-    return nrm
+    return zero(SVector{3,Float64})
 end
 
 function __append_normal!(v::AbstractVector{<:AbstractFloat}, nrm)
@@ -1116,7 +1119,12 @@ end
 """
     get_face_vertices!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell)
 
-Fill `v` with indices of vertices for each face of cell `vc`.
+Fill `v` with vertex indices for each face of cell `vc`, using 1-based indexing.
+
+The result is a flat, face-count-prefixed encoding: for every face, the face order
+`n` followed by the `n` vertex indices (`n, i₁, …, iₙ, n, i₁, …, iₙ, …`). Every
+stored index can be used directly to index the vector returned by
+[`vertex_positions`](@ref).
 """
 function get_face_vertices!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell)
     if_valid(vc, empty!(v)) do cell
@@ -1129,11 +1137,11 @@ function get_face_vertices!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCel
             k = ed[i, j] + true
             if k > zero(k)
                 push!(v, false)
-                push!(v, i-true)
+                push!(v, i)
                 ed[i, j] = -k
                 l = __cycle_up(nu, ed[i, nu[i]+j]+true, k)
                 while true
-                    push!(v, k-true)
+                    push!(v, k)
                     m = ed[k, l] + true
                     ed[k, l] = -m
                     l = __cycle_up(nu, ed[k, nu[k]+l]+true, m)
@@ -1150,17 +1158,58 @@ function get_face_vertices!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCel
     end
 end
 
-function get_face_vertices!(v::StdVector{Int32}, vc::AbstractVoronoiCell)
-    if_valid(vc, empty!(v)) do cell
-        __cxxwrap_face_vertices!(v, cell)
-        return v
+"""
+    get_face_vertices!(vertices::AbstractVector{<:Integer},
+                       offsets::AbstractVector{<:Integer},
+                       vc::AbstractVoronoiCell)
+
+Fill `vertices` with the vertex indices of all faces of cell `vc` concatenated in
+face order, and `offsets` with the face offsets, so that the vertices of face `k` are
+`vertices[offsets[k]:offsets[k+1]-1]`.
+
+`offsets` has `number_of_faces(vc) + 1` entries, starts with `1`, and ends with
+`length(vertices) + 1`. Indices are 1-based, as in [`get_face_vertices!`](@ref).
+"""
+function get_face_vertices!(
+    vertices::AbstractVector{<:Integer},
+    offsets::AbstractVector{<:Integer},
+    vc::AbstractVoronoiCell,
+)
+    empty!(vertices)
+    empty!(offsets)
+    push!(offsets, one(eltype(offsets)))
+    return if_valid(vc, vertices) do cell
+        p = __cxxwrap_p(cell)
+        nu = UnsafeIndexable(__get_nu(cell))
+        ed = UnsafeIndexable(__get_ed(cell))
+
+        for i in one(p)+true:p, j in OneTo(nu[i])
+            k = ed[i, j] + true
+            if k > zero(k)
+                push!(vertices, i)
+                ed[i, j] = -k
+                l = __cycle_up(nu, ed[i, nu[i]+j]+true, k)
+                while true
+                    push!(vertices, k)
+                    m = ed[k, l] + true
+                    ed[k, l] = -m
+                    l = __cycle_up(nu, ed[k, nu[k]+l]+true, m)
+                    k = m
+                    k == i && break
+                end
+                push!(offsets, length(vertices) + 1)
+            end
+        end
+        __reset_edges!(cell, p, nu, ed)
+        return vertices
     end
 end
 
 """
     face_vertices(vc::AbstractVoronoiCell)
 
-Return a vector storing indices of vertices for each face of cell `vc`.
+Return a vector storing indices of vertices for each face of cell `vc`, using
+1-based indexing. See [`get_face_vertices!`](@ref) for the format of the result.
 """
 function face_vertices(vc::AbstractVoronoiCell)
     v = Int32[]

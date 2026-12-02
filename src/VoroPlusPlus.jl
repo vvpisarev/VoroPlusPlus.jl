@@ -2,7 +2,7 @@ module VoroPlusPlus
     using Base: OneTo, @propagate_inbounds
     using Base.Threads: @spawn
     using CxxWrap
-    using LinearAlgebra: Hermitian, dot, eigen
+    using LinearAlgebra: Hermitian, cross, dot, eigen, norm
     using Preferences
     using Printf: Format, format
     using StaticArrays
@@ -61,6 +61,8 @@ module VoroPlusPlus
     export get_face_areas!, face_areas
     export get_face_vertices!, face_vertices
     export get_face_orders!, face_orders
+    export get_faces!, face_neighbors, face_neighbor
+    export normal, area
     export draw_pov, draw_pov_mesh
     export plane_intersects
     export draw_gnuplot
@@ -115,6 +117,7 @@ module VoroPlusPlus
         include("particle_info.jl")
         include("file_import.jl")
         include("cell.jl")
+        include("faces.jl")
         include("iteration.jl")
         include("subset.jl")
         include("walls.jl")
