@@ -10,17 +10,17 @@ struct UnspecifiedOrder<:ContainerIterationOrder end
     Tessellation(con::AbstractContainer[, ordering])
 
 A tessellation wraps a raw Voro++ container together with its iteration order. Particle
-    IDs passed to Voro++ are sequential *internal* IDs (`1..N`, insertion order); the
-    user-provided IDs are stored in the separate `user_ids` vector. See
-    [`user_ids`](@ref) and `neighbors` for the translation rules.
+    IDs passed to Voro++ are sequential insertion-order indices (`1..N`); the
+    user-provided IDs are stored as a separate mapping. See
+    [`id_tags`](@ref) and [`neighbors`](@ref) for the translation rules.
 
 The type is documented but not exported; create tessellations with
     [`voronoi_tessellation`](@ref), [`read_particles`](@ref),
     [`polydisperse_container`](@ref) or `Tessellation(container)`.
 
-Populate a `Tessellation` through [`add_point!`](@ref): the length of `user_ids` is the
-    particle count used by the interpolation cache, and the low-level `__cxxwrap_put!`
-    bindings bypass it.
+Populate a `Tessellation` through [`add_point!`](@ref): directly using the low-level 
+    bindings bypasses internal bookkeeping and breaks natural-neighbor interpolation with 
+    this tessellation.
 """
 mutable struct Tessellation{C<:AbstractContainer, O<:ContainerIterationOrder}<:AbstractTessellation{C}
     const con::C
@@ -39,24 +39,23 @@ function Tessellation(con::AbstractContainer)
 end
 
 """
-    user_ids(con::Tessellation) -> Vector{Int32}
+    id_tags(con::Tessellation) -> Vector{Int32}
 
-Return the vector mapping sequential internal particle IDs to user-provided IDs:
-    `user_ids(con)[i]` is the user ID of the internal particle `i`.
+Return the vector mapping insertion-order particle index to user-provided IDs:
+    `id_tags(con)[i]` is the user ID of the internal particle `i`.
 
 The vector is owned by `con` and must not be mutated. It is cleared in place by
     `empty!(con)` (so objects which alias it, such as [`Subset`](@ref), stay valid), and
-    extended by [`add_point!`](@ref). Its length is the particle count and is maintained
-    in `O(1)`; Voro++'s `total_particles()` performs a sweep instead.
+    extended by [`add_point!`](@ref).
 """
-user_ids(con::Tessellation) = con.user_ids
+id_tags(con::Tessellation) = con.user_ids
 
 """
     __user_id(con::Tessellation, internal)
 
 Translate an internal particle ID to its user ID.
 """
-@propagate_inbounds function __user_id(con::Tessellation, internal::Integer)
+@propagate_inbounds function __id_tag(con::Tessellation, internal::Integer)
     @boundscheck checkbounds(con.user_ids, internal)
     return @inbounds con.user_ids[internal]
 end
@@ -405,10 +404,11 @@ Add a point to a tessellation `con`.
 * `(x, y, z)::Real`: coordinates of the particle to insert
 * `r::Real`: radius (only for polydisperse containers, ignored for monodisperse containers)
 
-The ID passed here is the *user* ID. Voro++ always receives sequential internal IDs
-    `1..N`; the mapping is kept in [`user_ids`](@ref). Adding a particle invalidates any
-    cached [`VoroPlusPlus.ParticleIndex`](@ref) (and therefore lazily rebuilds
-    interpolators on their next query).
+The method accepts the **user-defined ID**. Wrapped `voro::container` object receives 
+    insertion-order indices `1..N`; the mapping `index => ID` is kept in [`id_tags`](@ref).
+    
+Adding a particle invalidates any cached [`VoroPlusPlus.ParticleIndex`](@ref) (and 
+    therefore lazily rebuilds interpolators on their next query).
 
 !!! warning
     Voro++ silently ignores points outside a non-periodic container, and the wrapper
