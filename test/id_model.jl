@@ -22,17 +22,19 @@
     @test all(p -> p.id in uids, eachparticle(s))
 
     # Cell-level neighbor APIs stay internal; the tessellation-aware overloads translate
-    # and drop non-positive entries (the six initial box faces are -1..-6, walls use
-    # their wall ID, default -99).
+    # particle faces to user IDs and pass non-positive boundary/wall IDs through
+    # unchanged, keeping one entry per face (the six initial box faces are -1..-6, walls
+    # use their wall ID, default -99).
     for (_, cell) in tess
         internal = neighbors(cell)
         @test any(>(0), internal)
         @test all(i -> i != 0, internal)
-        translated = [id_tags(tess)[i] for i in internal if i > 0]
+        translated = [i > 0 ? id_tags(tess)[i] : i for i in internal]
         @test neighbors(cell, tess) == translated
         @test get_neighbors!(Int32[], cell, tess) == translated
         @test append_neighbors!(Int32[], cell, tess) == translated
-        @test all(id -> id in uids, translated)
+        @test length(neighbors(cell, tess)) == length(internal)
+        @test all(id -> id > 0 ? id in uids : id < 0, translated)
     end
 end
 

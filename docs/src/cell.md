@@ -139,8 +139,10 @@ get_face_orders!
     are `-1..-6`; walls use their wall ID, default `-99`). This is the only information a
     Voro++ cell retains; it does not know which container it belongs to.
 
-To work with user IDs, use the tessellation-aware overloads, which translate through
-    [`id_tags`](@ref) and omit boundary/wall faces:
+To work with user IDs, use the tessellation-aware overloads, which translate particle
+    faces through [`id_tags`](@ref) and pass boundary/wall IDs through unchanged, so the
+    result keeps one entry per face and stays aligned with `face_orders`, `normals` and
+    `get_face_areas!`:
 
 ```julia
 neighbors(cell, tess)               # user IDs

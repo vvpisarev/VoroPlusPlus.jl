@@ -126,6 +126,21 @@ Cylinder(::SVector{3,Float64}, ::SVector{3,Float64}, ::Real)
 
 const CxxWallShape = Union{Plane, Sphere, Cylinder, Cone}
 
+"""
+    Wall(shape::WallShape, id::Integer)
+
+Return a wall of given shape with a given ID.
+
+!!! note "Wall IDs"
+    Wall IDs must be non-positive. Cell face records use the same integer space as
+    particle IDs, so a positive wall ID would be indistinguishable from an internal
+    particle ID in `neighbors` and in the natural-neighbor machinery.
+
+!!! note "Developer API primarily"
+    This constructor is mainly used within [`add_wall!`](@ref). The users are
+    supposed to use `add_wall!(::Tessellation, ::WallShape)` to create walls and
+    immediately add them to a tessellation with all necessary bookkeeping encapsulated.
+"""
 function Wall(::WallShape, ::Integer)
     throw(ArgumentError(
         "`Wall` constructor is supported only for `CxxWallShape` shapes; " *

@@ -70,8 +70,9 @@ Public APIs that return a `Particle` — container iteration, `eachparticle`, `S
     The cell-level neighbor APIs (`neighbors`, `get_neighbors!`, `append_neighbors!`,
     `face_neighbors`) report **internal indices**, because a Voro++ cell does not carry a
     reference to its container; translate them with [`id_tags`](@ref) or use the
-    tessellation-aware overloads (`neighbors(cell, tess)`, which drop non-positive
-    boundary/wall entries).
+    tessellation-aware overloads (`neighbors(cell, tess)`, which translate particle faces
+    and pass non-positive boundary/wall entries through unchanged, keeping one entry per
+    face).
 
 The internal IDs are unique even when user IDs are not, which is what allows
     neighbor-based algorithms (natural-neighbor interpolation in particular) to work with

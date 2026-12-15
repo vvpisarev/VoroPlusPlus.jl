@@ -272,13 +272,14 @@ end
     end
     @test isapprox(interpolate(ip, fill(2.0, length(pos)), (0.84, 0.5, 0.5)), 2.0; atol=1e-10)
 
-    # The ghost cell records the wall face, but the public translated neighbor list
-    # drops it.
+    # The ghost cell records the wall face, and the public translated neighbor list
+    # keeps it (boundary/wall IDs pass through unchanged), preserving face alignment.
     sibson_weights(ip, SVector(0.89, 0.5, 0.5))
     raw = neighbors(ip.ghost)
     # `raw` neighbors a wall
     @test any(<(0), raw)
-    @test !any(<(0), neighbors(ip.ghost, tess))
+    @test neighbors(ip.ghost, tess) == [i > 0 ? id_tags(tess)[i] : i for i in raw]
+    @test any(<(0), neighbors(ip.ghost, tess))
 
     # `empty!` removes particles but keeps the wall and its Julia-side reference.
     empty!(tess)

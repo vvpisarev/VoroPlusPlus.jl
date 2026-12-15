@@ -21,8 +21,8 @@ Cell face records are the one exception. A `Voro++` cell stores only the plane I
 ```julia
 for (particle, cell) in tess
     internal = neighbors(cell)                       # internal indices
-    uids = neighbors(cell, tess)                     # user IDs, boundary/wall faces dropped
-    manual = [id_tags(tess)[i] for i in internal if i > 0]
+    uids = neighbors(cell, tess)                     # user IDs; boundary/wall IDs pass through
+    manual = [i > 0 ? id_tags(tess)[i] : i for i in internal]
     @assert uids == manual
 end
 ```
