@@ -78,4 +78,6 @@ id_tag(p::Particle) = p.id
 
 Return the cartesian position of a particle.
 """
-position(p::Particle) = p.pos
+function Base.position(p::Particle)
+    return p.pos
+end

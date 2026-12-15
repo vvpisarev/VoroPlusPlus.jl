@@ -82,7 +82,12 @@ eachparticle(::VoroPlusPlus.Tessellation)
 eachcell(::VoroPlusPlus.Tessellation)
 
 VoroPlusPlus.Particle
+
+position(::VoroPlusPlus.Particle)
 ```
+
+    `position` is `Base.position` extended to `Particle`; it can be called without
+    qualification and does not shadow the Base method for IO streams.
 
 ### Example
 ```julia

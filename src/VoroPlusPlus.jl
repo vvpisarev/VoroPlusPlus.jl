@@ -14,7 +14,7 @@ module VoroPlusPlus
     export point_inside, point_inside_walls
     export cut_cell!
 
-    export id_tag, position
+    export id_tag
 
     # Functions for Container Class
     export AbstractContainer
