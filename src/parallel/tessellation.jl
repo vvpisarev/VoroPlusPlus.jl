@@ -23,6 +23,25 @@ struct ExtendedContainer{T<:Union{Container,ContainerPoly}}
     z_max::Float64
 end
 
+"""
+    Subdomains
+
+Internal collection of subdomains used for parallel evaluation. `Base.foreach(fn, s)`
+    applies `fn` to each subdomain concurrently on separate tasks.
+"""
+struct Subdomains{D<:ExtendedContainer}
+    domain::Array{D,3}
+end
+
+function Base.foreach(fn, s::Subdomains)
+    @sync for sub in s.domain
+        @spawn let sub = sub
+            fn(sub)
+        end
+    end
+    return nothing
+end
+
 # Voronoi Tessellation
 struct Tessellation{T<:ExtendedContainer} <: AbstractTessellation{T}
     # minimum and maximum dimensions for each coordinate
@@ -32,9 +51,40 @@ struct Tessellation{T<:ExtendedContainer} <: AbstractTessellation{T}
     y_max::Float64
     z_min::Float64
     z_max::Float64
-    domain::Array{T, 3} #grid of subcontainers
+    subdomains::Subdomains{T} # grid of subcontainers
     skin_distance::Float64
     periodic::NTuple{3,Bool}
+end
+
+function Tessellation(
+    x_min::Float64,
+    x_max::Float64,
+    y_min::Float64,
+    y_max::Float64,
+    z_min::Float64,
+    z_max::Float64,
+    domain::Array{T,3},
+    skin_distance::Float64,
+    periodic::NTuple{3,Bool},
+) where {T<:ExtendedContainer}
+    return Tessellation{T}(
+        x_min, x_max, y_min, y_max, z_min, z_max,
+        Subdomains(domain), skin_distance, periodic,
+    )
+end
+
+function Base.getproperty(vt::Tessellation, name::Symbol)
+    if name === :domain
+        return getfield(getfield(vt, :subdomains), :domain)
+    end
+    return getfield(vt, name)
+end
+
+function Base.propertynames(::Tessellation, private::Bool=false)
+    return (
+        :x_min, :x_max, :y_min, :y_max, :z_min, :z_max,
+        :subdomains, :domain, :skin_distance, :periodic,
+    )
 end
 
 const SMALL_PRIMES = @SVector Int32[
@@ -275,7 +325,7 @@ function voronoi_tessellation(
     @sync for i_con in 1:ntasks
         @spawn let
             work = workload[i_con]
-            con = tessellation.domain[i_con].con
+            con = tessellation.subdomains.domain[i_con].con
             for i_part in work
                 __cxxwrap_put!(con, id[i_part], trunc_pos[i_part]...)
             end
@@ -298,27 +348,74 @@ function voronoi_tessellation(
 end
 
 ############################################################
-function __domain_iterator(domain)
-    (; con, x_min, x_max, y_min, y_max, z_min, z_max) = domain
-    itor = ContainerSubsetIterator(con)
-    __cxxwrap_setup_box!(
-        itor,
-        nextfloat(x_min), x_max,
-        nextfloat(y_min), y_max,
-        nextfloat(z_min), z_max,
-        true,
-    )
-    return con, itor
+# Subdomain iteration
+function Subset(con::ExtendedContainer)
+    return Subset(con.con)
 end
 
+function __subdomain_subset(con::ExtendedContainer)
+    domain = Subset(con)
+    reset_to_box!(
+        domain,
+        (nextfloat(con.x_min), nextfloat(con.y_min), nextfloat(con.z_min)),
+        (con.x_max, con.y_max, con.z_max);
+        bounds_test=true,
+    )
+    return domain
+end
+
+function Base.iterate(con::ExtendedContainer)
+    domain = __subdomain_subset(con)
+    result = iterate(domain)
+    result === nothing && return nothing
+    item, state = result
+    return item, (domain, state)
+end
+
+function Base.iterate(con::ExtendedContainer, (domain, state))
+    result = iterate(domain, state)
+    result === nothing && return nothing
+    item, state = result
+    return item, (domain, state)
+end
+
+Base.isdone(::ExtendedContainer, (domain, state)) = Base.isdone(domain, state)
+
+Base.eltype(::Type{<:ExtendedContainer}) = Pair{Particle{Nothing}, CheckedVoronoiCell}
+
+Base.IteratorSize(::Type{<:ExtendedContainer}) = Base.SizeUnknown()
+
+"""
+    eachcell(con::Parallel.ExtendedContainer)
+
+Return an iterable producing only the (reused) `CheckedVoronoiCell`s of particles owned by
+    the subdomain `con`.
+"""
+function eachcell(con::ExtendedContainer)
+    domain = __subdomain_subset(con)
+    return eachcell(domain)
+end
+
+"""
+    eachparticle(con::Parallel.ExtendedContainer)
+
+Return an iterable producing only the `Particle` data of particles owned by the subdomain
+    `con`.
+"""
+function eachparticle(con::ExtendedContainer)
+    domain = __subdomain_subset(con)
+    return eachparticle(domain)
+end
+
+############################################################
+# Sequential iteration over a parallel tessellation
 function __next_domain(vt::Tessellation, domain_id::Int)
-    while domain_id <= length(vt.domain)
-        con, itor = __domain_iterator(vt.domain[domain_id])
-        if Bool(__cxxwrap_start!(itor))
-            cell = CheckedVoronoiCell(con, itor)
-            particle = Particle(con, __cxxwrap_particle_info(itor))
-            hasnext = Bool(__cxxwrap_inc!(itor))
-            return (particle => cell), (domain_id, itor, cell, hasnext)
+    while domain_id <= length(vt.subdomains.domain)
+        sub = vt.subdomains.domain[domain_id]
+        result = iterate(sub)
+        if result !== nothing
+            item, state = result
+            return item, (domain_id, sub, state)
         end
         domain_id += 1
     end
@@ -329,15 +426,17 @@ function Base.iterate(vt::Tessellation)
     return __next_domain(vt, 1)
 end
 
-function Base.iterate(vt::Tessellation, (domain_id, itor, cell, hasnext))
-    if hasnext
-        (; con) = vt.domain[domain_id]
-        compute_cell!(cell, con, itor)
-        particle = Particle(con, __cxxwrap_particle_info(itor))
-        hasnext = Bool(__cxxwrap_inc!(itor))
-        return (particle => cell), (domain_id, itor, cell, hasnext)
+function Base.iterate(vt::Tessellation, (domain_id, sub, state))
+    result = iterate(sub, state)
+    if result !== nothing
+        item, state = result
+        return item, (domain_id, sub, state)
     end
     return __next_domain(vt, domain_id + 1)
+end
+
+function Base.isdone(vt::Tessellation, (domain_id, sub, state))
+    return Base.isdone(sub, state) && domain_id >= length(vt.subdomains.domain)
 end
 
 Base.eltype(::Type{<:Tessellation}) = Pair{Particle{Nothing}, CheckedVoronoiCell}
@@ -367,12 +466,13 @@ function eachparticle(vt::Tessellation)
 end
 
 function __next_cell_domain(vt::Tessellation, domain_id::Int)
-    while domain_id <= length(vt.domain)
-        con, itor = __domain_iterator(vt.domain[domain_id])
-        if Bool(__cxxwrap_start!(itor))
-            cell = CheckedVoronoiCell(con, itor)
-            hasnext = Bool(__cxxwrap_inc!(itor))
-            return cell, (domain_id, itor, cell, hasnext)
+    while domain_id <= length(vt.subdomains.domain)
+        sub = vt.subdomains.domain[domain_id]
+        itr = eachcell(sub)
+        result = iterate(itr)
+        if result !== nothing
+            item, state = result
+            return item, (domain_id, itr, state)
         end
         domain_id += 1
     end
@@ -383,29 +483,28 @@ function Base.iterate(itr::EachCell{<:Tessellation})
     return __next_cell_domain(itr.con, 1)
 end
 
-function Base.iterate(
-    itr::EachCell{<:Tessellation}, (domain_id, itor, cell, hasnext)
-)
-    if hasnext
-        (; con) = itr.con.domain[domain_id]
-        compute_cell!(cell, con, itor)
-        hasnext = Bool(__cxxwrap_inc!(itor))
-        return cell, (domain_id, itor, cell, hasnext)
+function Base.iterate(itr::EachCell{<:Tessellation}, (domain_id, cell_itr, state))
+    result = iterate(cell_itr, state)
+    if result !== nothing
+        item, state = result
+        return item, (domain_id, cell_itr, state)
     end
     return __next_cell_domain(itr.con, domain_id + 1)
 end
 
-function Base.isdone(itr::EachCell{<:Tessellation}, (domain_id, itor, cell, hasnext))
-    return !hasnext && domain_id >= length(itr.con.domain)
+function Base.isdone(itr::EachCell{<:Tessellation}, (domain_id, cell_itr, state))
+    return Base.isdone(cell_itr, state) &&
+           domain_id >= length(itr.con.subdomains.domain)
 end
 
 function __next_particle_domain(vt::Tessellation, domain_id::Int)
-    while domain_id <= length(vt.domain)
-        con, itor = __domain_iterator(vt.domain[domain_id])
-        if Bool(__cxxwrap_start!(itor))
-            particle = Particle(con, __cxxwrap_particle_info(itor))
-            hasnext = Bool(__cxxwrap_inc!(itor))
-            return particle, (domain_id, itor, hasnext)
+    while domain_id <= length(vt.subdomains.domain)
+        sub = vt.subdomains.domain[domain_id]
+        itr = eachparticle(sub)
+        result = iterate(itr)
+        if result !== nothing
+            item, state = result
+            return item, (domain_id, itr, state)
         end
         domain_id += 1
     end
@@ -416,37 +515,51 @@ function Base.iterate(itr::EachParticle{<:Tessellation})
     return __next_particle_domain(itr.con, 1)
 end
 
-function Base.iterate(itr::EachParticle{<:Tessellation}, (domain_id, itor, hasnext))
-    if hasnext
-        (; con) = itr.con.domain[domain_id]
-        particle = Particle(con, __cxxwrap_particle_info(itor))
-        hasnext = Bool(__cxxwrap_inc!(itor))
-        return particle, (domain_id, itor, hasnext)
+function Base.iterate(itr::EachParticle{<:Tessellation}, (domain_id, part_itr, state))
+    result = iterate(part_itr, state)
+    if result !== nothing
+        item, state = result
+        return item, (domain_id, part_itr, state)
     end
     return __next_particle_domain(itr.con, domain_id + 1)
 end
 
-function Base.isdone(
-    itr::EachParticle{<:Tessellation}, (domain_id, itor, hasnext)
-)
-    return !hasnext && domain_id >= length(itr.con.domain)
+function Base.isdone(itr::EachParticle{<:Tessellation}, (domain_id, part_itr, state))
+    return Base.isdone(part_itr, state) &&
+           domain_id >= length(itr.con.subdomains.domain)
+end
+
+############################################################
+# Parallel evaluation
+function __map_subdomains(fn, s::Subdomains)
+    tasks = Vector{Task}(undef, length(s.domain))
+    for (i, sub) in enumerate(s.domain)
+        tasks[i] = @spawn let sub = sub
+            fn(sub)
+        end
+    end
+    return map(fetch, tasks)
+end
+
+function __parallel_reduce(sub_iter, fn, op, s::Subdomains, init)
+    values = __map_subdomains(s) do sub
+        val = init
+        for item in sub_iter(sub)
+            val = op(val, fn(item))
+        end
+        return val
+    end
+    val = init
+    for localval in values
+        val = op(val, localval)
+    end
+    return val
 end
 
 function Base.foreach(fn, vt::Tessellation)
-    @sync for con_id in eachindex(vt.domain)
-        @spawn let
-            cell = VoronoiCell()
-            (; con, x_min, x_max, y_min, y_max, z_min, z_max) = vt.domain[con_id]
-            itor = ContainerSubsetIterator(con)
-            __cxxwrap_setup_box!(itor, nextfloat(x_min), x_max, nextfloat(y_min), y_max, nextfloat(z_min), z_max, true)
-            if ( __cxxwrap_start!(itor) )
-                while true
-                    pinfo = __cxxwrap_particle_info(itor)
-                    particle = Particle(con, pinfo)
-                    __cxxwrap_compute_cell!(cell, con, itor) && fn((particle, cell))
-                    __cxxwrap_inc!(itor) || break
-                end
-            end
+    foreach(vt.subdomains) do sub
+        for (particle, cell) in sub
+            isvalid(cell) && fn((particle, cell))
         end
     end
     return nothing
@@ -461,51 +574,17 @@ Apply function `fn` to each Voronoi cell in `vt`, and then reduce the result usi
     for `op` and has to be provided as it defines the type of output.
 """
 function Base.mapreduce(fn, op, vt::Tessellation; init)
-    locals = Channel{typeof(init)}(length(vt.domain))
-    @sync for con_id in LinearIndices(vt.domain)
-        @spawn let
-            val_local = init
-            cell = VoronoiCell()
-            (; con, x_min, x_max, y_min, y_max, z_min, z_max) = vt.domain[con_id]
-            itor = ContainerSubsetIterator(con)
-            __cxxwrap_setup_box!(itor, nextfloat(x_min), x_max, nextfloat(y_min), y_max, nextfloat(z_min), z_max, true)
-            if __cxxwrap_start!(itor)
-                while true
-                    pinfo = __cxxwrap_particle_info(itor)
-                    particle = Particle(con, pinfo)
-                    if __cxxwrap_compute_cell!(cell, con, itor)
-                        val_local = op(val_local, fn((particle, cell)))
-                    end
-                    __cxxwrap_inc!(itor) || break
-                end
-                put!(locals, val_local)
-            end
-        end
-    end
-    val = init
-    while !isempty(locals)
-        val = op(val, take!(locals))
-    end
-    return val
+    return __parallel_reduce(
+        sub -> ((particle, cell) for (particle, cell) in sub if isvalid(cell)),
+        fn, op, vt.subdomains, init,
+    )
 end
 
 function Base.map!(fn, dest, vt::Tessellation)
-    @sync for con_id in LinearIndices(vt.domain)
-        @spawn let
-            cell = VoronoiCell()
-            (; con, x_min, x_max, y_min, y_max, z_min, z_max) = vt.domain[con_id]
-            itor = ContainerSubsetIterator(con)
-            __cxxwrap_setup_box!(itor, nextfloat(x_min), x_max, nextfloat(y_min), y_max, nextfloat(z_min), z_max, true)
-            if __cxxwrap_start!(itor)
-                while true
-                    pinfo = __cxxwrap_particle_info(itor)
-                    particle = Particle(con, pinfo)
-                    id = particle.id
-                    if __cxxwrap_compute_cell!(cell, con, itor)
-                        dest[id] = fn((particle, cell))
-                    end
-                    __cxxwrap_inc!(itor) || break
-                end
+    foreach(vt.subdomains) do sub
+        for (particle, cell) in sub
+            if isvalid(cell)
+                dest[particle.id] = fn((particle, cell))
             end
         end
     end
@@ -520,32 +599,69 @@ Sum the results of calling function `fn` on each cell in `vt`. The order of appl
     it defines the type of output.
 """
 function Base.sum(fn, vt::Tessellation; init)
-    locals = Channel{typeof(init)}(length(vt.domain))
-    @sync for con_id in LinearIndices(vt.domain)
-        @spawn let
-            val_local = init
-            cell = VoronoiCell()
-            (; con, x_min, x_max, y_min, y_max, z_min, z_max) = vt.domain[con_id]
-            itor = ContainerSubsetIterator(con)
-            __cxxwrap_setup_box!(itor, nextfloat(x_min), x_max, nextfloat(y_min), y_max, nextfloat(z_min), z_max, true)
-            if __cxxwrap_start!(itor)
-                while true
-                    pinfo = __cxxwrap_particle_info(itor)
-                    particle = Particle(con, pinfo)
-                    if __cxxwrap_compute_cell!(cell, con, itor)
-                        val_local += fn((particle, cell))
-                    end
-                    __cxxwrap_inc!(itor) || break
-                end
-                put!(locals, val_local)
+    return __parallel_reduce(
+        sub -> ((particle, cell) for (particle, cell) in sub if isvalid(cell)),
+        fn, +, vt.subdomains, init,
+    )
+end
+
+function Base.foreach(fn, itr::EachParticle{<:Tessellation})
+    foreach(itr.con.subdomains) do sub
+        for particle in eachparticle(sub)
+            fn(particle)
+        end
+    end
+    return nothing
+end
+
+function Base.foreach(fn, itr::EachCell{<:Tessellation})
+    foreach(itr.con.subdomains) do sub
+        for cell in eachcell(sub)
+            isvalid(cell) && fn(cell)
+        end
+    end
+    return nothing
+end
+
+function Base.map!(fn, dest, itr::EachParticle{<:Tessellation})
+    foreach(itr.con.subdomains) do sub
+        for particle in eachparticle(sub)
+            dest[particle.id] = fn(particle)
+        end
+    end
+    return dest
+end
+
+function Base.map!(fn, dest, itr::EachCell{<:Tessellation})
+    foreach(itr.con.subdomains) do sub
+        for (particle, cell) in sub
+            if isvalid(cell)
+                dest[particle.id] = fn(cell)
             end
         end
     end
-    val = init
-    while !isempty(locals)
-        val += take!(locals)
-    end
-    return val
+    return dest
+end
+
+function Base.mapreduce(fn, op, itr::EachParticle{<:Tessellation}; init)
+    return __parallel_reduce(
+        sub -> eachparticle(sub), fn, op, itr.con.subdomains, init,
+    )
+end
+
+function Base.mapreduce(fn, op, itr::EachCell{<:Tessellation}; init)
+    return __parallel_reduce(
+        sub -> (cell for cell in eachcell(sub) if isvalid(cell)),
+        fn, op, itr.con.subdomains, init,
+    )
+end
+
+function Base.sum(fn, itr::EachParticle{<:Tessellation}; init)
+    return mapreduce(fn, +, itr; init)
+end
+
+function Base.sum(fn, itr::EachCell{<:Tessellation}; init)
+    return mapreduce(fn, +, itr; init)
 end
 
 function voronoi_volume(vt::Tessellation)

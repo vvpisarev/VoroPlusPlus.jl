@@ -106,7 +106,8 @@ unified form `Wall(shape::WallShape, id)` replaces the old
   `mapreduce` and `sum` methods dispatch on `Parallel.Tessellation`, and iterating over
   it yields `particle => cell` pairs sequentially in domain order. `eachparticle` and
   `eachcell` are extended to `Parallel.Tessellation` as sequential, domain-ordered
-  iterators too.
+  iterators too, and `foreach`, `map!`, `mapreduce` and `sum` dispatch on them as
+  parallel operations.
 - `get_face_vertices!` and `face_vertices` now use 1-based vertex indices, matching
   `vertex_positions`; previously they returned 0-based indices. The `StdVector`
   overload of `get_face_vertices!` was removed (the generic path handles

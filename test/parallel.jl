@@ -70,6 +70,37 @@ end
         @test eltype(cells) == VoroPlusPlus.CheckedVoronoiCell
         @test all(isvalid, cells)
         @test isapprox(sum(volume(c) for c in cells), 1.0; atol=1e-8)
+
+        @test isapprox(sum(volume, eachcell(tess); init=0.0), 1.0; atol=1e-8)
+        @test isapprox(
+            mapreduce(volume, +, eachcell(tess); init=0.0), 1.0; atol=1e-8
+        )
+        @test sum(p -> Int(p.id), eachparticle(tess); init=0) ==
+            sum(1:length(pos))
+        @test mapreduce(_ -> 1, +, eachparticle(tess); init=0) == length(pos)
+
+        part_count = Threads.Atomic{Int}(0)
+        foreach(eachparticle(tess)) do part
+            Threads.atomic_add!(part_count, 1)
+            return nothing
+        end
+        @test part_count[] == length(pos)
+
+        cell_count = Threads.Atomic{Int}(0)
+        foreach(eachcell(tess)) do cell
+            Threads.atomic_add!(cell_count, 1)
+            return nothing
+        end
+        @test cell_count[] == length(pos)
+
+        part_ids = zeros(Int, length(pos))
+        map!(part -> Int(part.id), part_ids, eachparticle(tess))
+        @test sort(part_ids) == collect(1:length(pos))
+
+        cell_vols = zeros(length(pos))
+        map!(cell -> volume(cell), cell_vols, eachcell(tess))
+        @test all(>(0), cell_vols)
+        @test isapprox(sum(cell_vols), 1.0; atol=1e-8)
     end
 end
 
@@ -97,4 +128,36 @@ end
     @test sort([Int(part.id) for (part, cell) in tess]) == collect(1:length(pos))
     @test sort([Int(p.id) for p in eachparticle(tess)]) == collect(1:length(pos))
     @test isapprox(sum(volume(c) for c in eachcell(tess)), 1.0; atol=1e-8)
+end
+
+@testset "Subdomain iteration" begin
+    bounds = ((0.0, 0.0, 0.0), (1.0, 1.0, 1.0))
+    rng = MersenneTwister(20261217)
+    pos = [(rand(rng), rand(rng), rand(rng)) for _ in 1:64]
+    tess = VoroPlusPlus.Parallel.voronoi_tessellation(
+        pos; bounds=bounds, ntasks=2
+    )
+    @test tess.domain === tess.subdomains.domain
+
+    all_ids = Int[]
+    total_volume = 0.0
+    for sub in tess.domain
+        cells = eachcell(sub)
+        @test cells isa VoroPlusPlus.EachCell{<:VoroPlusPlus.Subset}
+        @test eltype(cells) == VoroPlusPlus.CheckedVoronoiCell
+        @test all(isvalid, cells)
+        cell_vols = [volume(c) for c in cells]
+        @test isapprox(sum(cell_vols), sum(volume(c) for (p, c) in sub); atol=1e-10)
+        total_volume += sum(cell_vols)
+
+        parts = eachparticle(sub)
+        @test parts isa VoroPlusPlus.EachParticle{<:VoroPlusPlus.Subset}
+        @test eltype(parts) == VoroPlusPlus.Particle{Nothing}
+        ids = sort([Int(p.id) for p in parts])
+        @test ids == sort([Int(p.id) for (p, c) in sub])
+        @test length(ids) == length(cell_vols)
+        append!(all_ids, ids)
+    end
+    @test sort(all_ids) == collect(1:length(pos))
+    @test isapprox(total_volume, 1.0; atol=1e-8)
 end

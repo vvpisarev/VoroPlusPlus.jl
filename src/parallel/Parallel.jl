@@ -6,7 +6,8 @@ Multithreaded domain-decomposition interface. Split a tessellation into subdomai
 
 Create one with [`Parallel.voronoi_tessellation`](@ref) and query it with `foreach`,
     `map!`, `mapreduce` or `sum`, or iterate over it to obtain `particle => cell` pairs
-    sequentially.
+    sequentially. The `eachparticle`/`eachcell` wrappers are sequentially iterable but
+    also support these parallel operations.
 """
 module Parallel
 
@@ -16,12 +17,12 @@ using StaticArrays: @MVector, @SVector, SVector
 
 using ..VoroPlusPlus: AbstractContainer, AbstractTessellation
 using ..VoroPlusPlus: Container, ContainerPoly
-using ..VoroPlusPlus: CheckedVoronoiCell, ContainerSubsetIterator, Particle
-using ..VoroPlusPlus: VoronoiCell, compute_cell!, volume
+using ..VoroPlusPlus: CheckedVoronoiCell, Particle
+using ..VoroPlusPlus: reset_to_box!, volume
 using ..VoroPlusPlus: OPT_PART_PER_BLOCK, container
-using ..VoroPlusPlus: __cxxwrap_compute_cell!, __cxxwrap_inc!, __cxxwrap_particle_info
-using ..VoroPlusPlus: __cxxwrap_put!, __cxxwrap_setup_box!, __cxxwrap_start!
-import ..VoroPlusPlus: EachCell, EachParticle, eachcell, eachparticle, particle_type
+using ..VoroPlusPlus: __cxxwrap_put!
+import ..VoroPlusPlus: EachCell, EachParticle, Subset
+import ..VoroPlusPlus: eachcell, eachparticle, particle_type
 
 
 include("tessellation.jl")
