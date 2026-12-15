@@ -134,12 +134,12 @@ Subset(con::AbstractContainer) = Subset(con, nothing)
 Subset(tess::Tessellation) = Subset(__raw(tess), tess.user_ids)
 
 """
-    user_ids(s::Subset)
+    id_tags(s::Subset)
 
 Return the user-ID translation vector used by `s`, or `nothing` for subsets of raw
     containers.
 """
-user_ids(s::Subset) = s.user_ids
+id_tags(s::Subset) = s.user_ids
 
 """
     __subset_point(pos, what)
