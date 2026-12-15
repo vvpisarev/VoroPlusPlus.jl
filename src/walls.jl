@@ -1,42 +1,265 @@
+const CxxWrapWall = Union{WallPlane, WallSphere, WallCylinder, WallCone}
+
 """
-    add_wall!(con::Union{AbstractContainer,Tessellation}, w::AbstractWall)
+    VoroPlusPlus.Sphere <: VoroPlusPlus.WallShape
 
-Add wall `w` to container `con`.
+Spherical wall shape, constructed as `VoroPlusPlus.Sphere(center, radius)`.
 
-For a [`Tessellation`](@ref), the wall object is retained in `con` so that the C++
-    container's non-owning `wall*` cannot dangle (Voro++ does not copy the wall). Adding a
-    wall also invalidates the cached [`ParticleIndex`](@ref), because wall cuts change the
-    cell volumes cached there. For a raw container, the caller is responsible for keeping
-    `w` alive for as long as the container is used.
+The wall surface is ``(x-x_0)^2 + (y-y_0)^2 + (z-z_0)^2 = r^2``; the *inside* of the wall
+    is ``(x-x_0)^2 + (y-y_0)^2 + (z-z_0)^2 < r^2``, matching Voro++'s `voro::wall_sphere`.
 
-Walls are not removed by `empty!`.
-
-The wall ID must be non-positive (the Voro++ default is `-99`): cell face records share
-    the integer space with particle internal IDs, so a positive wall ID would be
-    indistinguishable from a particle in `neighbors` and interpolation.
+This type is not exported; use it with [`add_wall!`](@ref).
 """
-function add_wall!(con::Tessellation, w::AbstractWall)
-    push!(con.walls, w)
-    __cxxwrap_add_wall!(__raw(con), w)
+struct Sphere <: WallShape
+    _center::SVector{3,Float64}
+    _radius::Float64
+end
+
+"""
+    VoroPlusPlus.Sphere(center, radius)
+
+Return a spherical wall shape.
+
+# Arguments
+
+- `center`: the sphere center `(x0, y0, z0)`
+- `radius`: the radius `r`
+
+This method is not exported; use it as `VoroPlusPlus.Sphere(...)`.
+"""
+Sphere(::SVector{3,Float64}, ::Real)
+
+"""
+    VoroPlusPlus.Plane <: VoroPlusPlus.WallShape
+
+Planar wall shape, constructed as `VoroPlusPlus.Plane(normal, offset)`.
+
+The wall surface is ``ax + by + cz = d``; the *inside* of the wall is ``ax + by + cz < d``,
+    matching Voro++'s `voro::wall_plane`.
+
+This type is not exported; use it with [`add_wall!`](@ref).
+"""
+struct Plane <: WallShape
+    _normal::SVector{3,Float64}
+    _offset::Float64
+end
+
+"""
+    VoroPlusPlus.Plane(normal, offset)
+
+Return a planar wall shape.
+
+# Arguments
+
+- `normal`: the plane normal `(a, b, c)`
+- `offset`: the offset `d` in the plane equation ``ax + by + cz = d``
+
+This method is not exported; use it as `VoroPlusPlus.Plane(...)`.
+"""
+Plane(::SVector{3,Float64}, ::Real)
+
+"""
+    VoroPlusPlus.Cone <: VoroPlusPlus.WallShape
+
+Conical wall shape, constructed as `VoroPlusPlus.Cone(apex, axis, angle)`.
+
+A point ``\\mathbf{r}`` is *inside* the wall when ``r_{\\parallel} > 0`` and
+    ``r_{\\perp} < r_{\\parallel} \\tan{\\alpha}``, where ``\\mathbf{r}_{\\parallel}`` is
+    the orthogonal projection of ``\\mathbf{r} - \\mathbf{r}_\\text{apex}`` onto the axis
+    ``(\\mathbf{r} - \\mathbf{r}_\\text{apex})^\\text{T}\\mathbf{a} / ||\\mathbf{a}||``,
+    ``\\mathbf{r}_{\\perp} = \\mathbf{r} - \\mathbf{r}_\\text{apex} - \\mathbf{r}_{\\parallel}``.
+    This mirrors Voro++'s `voro::wall_cone`.
+
+This type is not exported; use it with [`add_wall!`](@ref).
+"""
+struct Cone <: WallShape
+    _apex::SVector{3,Float64}
+    _axis::SVector{3,Float64}
+    _angle_r::Float64
+end
+
+"""
+    VoroPlusPlus.Cone(apex, axis, angle)
+
+Return a conical wall shape.
+
+# Arguments
+
+- `apex`: the cone apex `(x0, y0, z0)`
+- `axis`: the axis direction `(ax, ay, az)`, pointing into the inside half-space
+- `angle`: the half-angle in radians, measured from the axis
+
+This method is not exported; use it as `VoroPlusPlus.Cone(...)`.
+"""
+Cone(::SVector{3,Float64}, ::SVector{3,Float64}, ::Real)
+
+"""
+    VoroPlusPlus.Cylinder <: VoroPlusPlus.WallShape
+
+Cylindrical wall shape, constructed as `VoroPlusPlus.Cylinder(origin, axis, radius)`.
+
+The *inside* of the wall is the set of points whose distance from the axis
+    is strictly less than ``r``, matching Voro++'s `voro::wall_cylinder`.
+
+This type is not exported; use it with [`add_wall!`](@ref).
+"""
+struct Cylinder <: WallShape
+    _origin::SVector{3, Float64}
+    _axis::SVector{3, Float64}
+    _radius::Float64
+end
+
+"""
+    VoroPlusPlus.Cylinder(origin, axis, radius)
+
+Return a cylindrical wall shape.
+
+# Arguments
+
+- `origin`: a point on the cylinder axis
+- `axis`: the (infinitely long) cylinder axis direction
+- `radius`: the radius `r`
+
+This method is not exported; use it as `VoroPlusPlus.Cylinder(...)`.
+"""
+Cylinder(::SVector{3,Float64}, ::SVector{3,Float64}, ::Real)
+
+const CxxWallShape = Union{Plane, Sphere, Cylinder, Cone}
+
+function Wall(::WallShape, ::Integer)
+    throw(ArgumentError(
+        "`Wall` constructor is supported only for `CxxWallShape` shapes; " *
+        "custom Julia-side walls are planned for v0.4.")
+    )
+end
+
+"""
+    point_inside(pt, shape::WallShape)
+
+Return whether point `pt` lies within `shape`. For the built-in shapes
+    ([`VoroPlusPlus.Plane`](@ref), [`VoroPlusPlus.Sphere`](@ref),
+    [`VoroPlusPlus.Cylinder`](@ref), [`VoroPlusPlus.Cone`](@ref)) the Julia implementation
+    mirrors the C++ Voro++ check (even where a more idiomatic / numerically stable test
+    could be written) so that edge-case behavior is consistent between the two.
+
+`point_inside` also accepts the C++ wall handles (`WallPlane`, ...) and the
+    [`VoroPlusPlus.Wall`](@ref) wrappers, querying the C++ implementation directly.
+
+For any other `WallShape` subtype this throws `ArgumentError`; custom Julia-side walls are
+    planned for v0.4.
+"""
+function point_inside(pt, ::T) where {T<:WallShape}
+    throw(ArgumentError("`point_inside(pt, ::$T)` is not implemented by user"))
+end
+
+function point_inside(pt, w::Sphere)
+    xx, yy, zz = pt
+    x, y, z = Float64.((xx, yy, zz))
+    xc, yc, zc = w._center
+    rc = w._radius
+    dx, dy, dz = (x, y, z) .- (xc, yc, zc)
+    return dx*dx + dy*dy + dz*dz < rc*rc
+end
+
+function point_inside(pt, w::Plane)
+    xx, yy, zz = pt
+    x, y, z = Float64.((xx, yy, zz))
+    nx, ny, nz = w._normal
+    d = w._offset
+    return x*nx + y*ny + z*nz < d
+end
+
+function point_inside(pt, w::Cylinder)
+    xx, yy, zz = pt
+    x, y, z = Float64.((xx, yy, zz))
+    xc, yc, zc = w._origin
+    ax, ay, az = w._axis
+    rc = w._radius
+    dx, dy, dz = (x, y, z) .- (xc, yc, zc)
+    pa = (ax*dx + ay*dy + az*dz) * inv(ax*ax + ay*ay + az*az)
+    dx, dy, dz = (dx, dy, dz) .- (ax, ay, az) .* pa
+    return dx*dx + dy*dy + dz*dz < rc*rc
+end
+
+function point_inside(pt, w::Cone)
+    xx, yy, zz = pt
+    x, y, z = Float64.((xx, yy, zz))
+    xc, yc, zc = w._apex
+    ax, ay, az = w._axis
+    gra = tan(w._angle_r)
+    dx, dy, dz = (x, y, z) .- (xc, yc, zc)
+    pa = (ax*dx + ay*dy + az*dz) * inv(ax*ax + ay*ay + az*az)
+    dx, dy, dz = (dx, dy, dz) .- (ax, ay, az) .* pa
+    pa *= gra
+    return dx*dx + dy*dy + dz*dz < abs(pa) * pa # automatically false if pa < 0
+end
+
+"""
+    id_tag(w::Wall)
+
+Get the ID of a wall.
+"""
+id_tag(w::Wall) = w._id
+
+"""
+    add_wall!(tess::Tessellation, shape::WallShape)
+
+Add a wall for `shape` to the tessellation `tess`.
+
+A [`VoroPlusPlus.Wall`](@ref) handle is built from the shape, assigned an auto-generated,
+    unique, non-positive wall ID (starting at `-7`; `-1..-6` are reserved for the six
+    container walls), and retained in `tess` so that the C++ container's non-owning
+    `wall*` cannot dangle (Voro++ does not copy the wall). Read the ID back with
+    [`id_tag`](@ref). IDs are never reused, even after `empty!`.
+
+Adding a wall also invalidates the cached [`ParticleIndex`](@ref), because wall cuts
+    change the cell volumes cached there. Walls are not removed by `empty!`.
+
+```julia
+add_wall!(tess, VoroPlusPlus.Sphere((0.5, 0.5, 0.5), 0.2))
+```
+"""
+function add_wall!(con::Tessellation, w::CxxWallShape)
+    wall = Wall(w, con._next_wall_id)
+    con._next_wall_id -= true
+    push!(con.walls, wall)
+    __cxxwrap_add_wall!(__raw(con), wall._handle)
     empty!(con.index)
     return con
 end
 
-function add_wall!(con::AbstractContainer, w::AbstractWall)
+"""
+    __add_wall!(con::AbstractContainer, w::CxxWrapWall)
+
+Add the raw C++ wall object (`WallPlane`, ...) `w` to the container `con`. This is a
+    developer-facing escape hatch from [`add_wall!`](@ref); the caller must keep `w`
+    alive for as long as the container is used (Voro++ stores a non-owning pointer).
+"""
+function __add_wall!(con::AbstractContainer, w::CxxWrapWall)
     __cxxwrap_add_wall!(con, w)
     return con
 end
 
-function point_inside(pt, w::AbstractWall)
+"""
+    point_inside((x, y, z), w::AbstractWall)
+
+Return whether the 3D cartesian coordinates `(x, y, z)` are inside wall `w`.
+"""
+function point_inside(pt, w::CxxWrapWall)
     x, y, z = pt
     xx, yy, zz = Float64.((x, y, z))
     return convert(Bool, __cxxwrap_point_inside(w, xx, yy, zz))
 end
 
-"""
-    point_inside_walls(pt, con::AbstractContainer)
+function point_inside(pt, w::Wall)
+    return point_inside(pt, w._handle)
+end
 
-Check if point `pt` is inside all walls added to `con`.
+"""
+    point_inside_walls((x, y, z), con::Tessellation)
+
+Return whether the 3D cartesian coordinates `(x, y, z)` are inside all walls added
+    to `con`.
 """
 function point_inside_walls(pt, con::Union{AbstractContainer,Tessellation})
     x, y, z = pt
@@ -45,90 +268,82 @@ function point_inside_walls(pt, con::Union{AbstractContainer,Tessellation})
 end
 
 """
-    wall_plane((a, b, c), d[, wall_id=-99])
+    __wall_plane((a, b, c), d, wall_id)
 
-Define a planar wall described by the equation `ax + by + cz = d`. The inside of the wall is
+Return a planar wall described by the equation `ax + by + cz = d`. The inside of the wall is
     defined as `ax + by + cz < d`.
 """
-function wall_plane(nrm, distance::Real)
+function __wall_plane(nrm, distance::Real, wid::Integer)
     nx, ny, nz = nrm
     a, b, c = Float64.((nx, ny, nz))
     d = Float64(distance)
-    return WallPlane(a, b, c, d)
+    shape = Plane(SVector(a, b, c), d)
+    handle = WallPlane(a, b, c, d, convert(Int32, wid))
+    return Wall(handle, shape, wid)
 end
 
-function wall_plane(nrm, distance::Real, wid::Integer)
-    nx, ny, nz = nrm
-    a, b, c = Float64.((nx, ny, nz))
-    d = Float64(distance)
-    return WallPlane(a, b, c, d, convert(Int32, wid))
+function Wall(w::Plane, wid::Integer)
+    return __wall_plane(w._normal, w._offset, wid)
 end
 
 """
-    wall_sphere((x0, y0, z0), r[, wall_id=-99])
+    __wall_sphere((x0, y0, z0), r, wall_id)
 
-Define a spherical wall described by the equation `(x-x0)^2 + (y-y0)^2 + (z-z0)^2 = r^2`.
-    The inside of the wall is defined as `(x-x0)^2 + (y-y0)^2 + (z-z0)^2 < r^2`.
+Return a spherical wall described by the equation
+    ``(x-x_0)^2 + (y-y_0)^2 + (z-z_0)^2 = r^2``. The inside of the wall is defined as
+    ``(x-x_0)^2 + (y-y_0)^2 + (z-z_0)^2 < r^2``.
 """
-function wall_sphere(center, radius::Real)
+function __wall_sphere(center, radius::Real, wid::Integer)
     x, y, z = center
     xc, yc, zc = Float64.((x, y, z))
     r = Float64(radius)
-    return WallSphere(xc, yc, zc, r)
+    handle = WallSphere(xc, yc, zc, r, wid)
+    shape = Sphere(SVector(xc, yc, zc), r)
+    return Wall(handle, shape, wid)
 end
 
-function wall_sphere(center, radius::Real, wid::Integer)
-    x, y, z = center
-    xc, yc, zc = Float64.((x, y, z))
-    r = Float64(radius)
-    return WallSphere(xc, yc, zc, r, wid)
+function Wall(w::Sphere, wid::Integer)
+    return __wall_sphere(w._center, w._radius, wid)
 end
-
 
 """
-    wall_cylinder(origin, axis, r[, wall_id=-99])
+    __wall_cylinder(origin, axis, r, wall_id)
 
 Define a cylindrical wall described by a point `origin` on the axis, the direction `axis`
     and the cylinder radius `r`.
 """
-function wall_cylinder(origin, axis, radius::Real)
+function __wall_cylinder(origin, axis, radius::Real, wid::Integer)
     x, y, z = origin
     xc, yc, zc = Float64.((x, y, z))
     ax, ay, az = axis
     xa, ya, za = Float64.((ax, ay, az))
     r = Float64(radius)
-    return WallCylinder(xc, yc, zc, xa, ya, za, r)
+    handle = WallCylinder(xc, yc, zc, xa, ya, za, r, wid)
+    shape = Cylinder(SVector(xc, yc, zc), SVector(xa, ya, za), r)
+    return Wall(handle, shape, wid)
 end
 
-function wall_cylinder(origin, axis, radius::Real, wid::Integer)
-    x, y, z = origin
-    xc, yc, zc = Float64.((x, y, z))
-    ax, ay, az = axis
-    xa, ya, za = Float64.((ax, ay, az))
-    r = Float64(radius)
-    return WallCylinder(xc, yc, zc, xa, ya, za, r, wid)
+function Wall(w::Cylinder, wid::Integer)
+    return __wall_cylinder(w._origin, w._axis, w._radius, wid)
 end
 
 """
-    wall_cone(apex, axis, angle[, wall_id=-99])
+    __wall_cone(apex, axis, angle, wall_id)
 
 Define a conical wall described by the point `apex`, the direction `axis`
     and the angle (in radians) measured from the axis.
 """
-function wall_cone(apex, axis, angle::Real)
+function __wall_cone(apex, axis, angle::Real, wid::Integer)
     x, y, z = apex
     xc, yc, zc = Float64.((x, y, z))
     ax, ay, az = axis
     xa, ya, za = Float64.((ax, ay, az))
     ang = Float64(angle)
-    return WallCone(xc, yc, zc, xa, ya, za, ang)
+    handle = WallCone(xc, yc, zc, xa, ya, za, ang, wid)
+    shape = Cone(SVector(xc, yc, zc), SVector(ax, ay, az), ang)
+    return Wall(handle, shape, wid)
 end
 
-function wall_cone(apex, axis, angle::Real, wid::Integer)
-    x, y, z = apex
-    xc, yc, zc = Float64.((x, y, z))
-    ax, ay, az = axis
-    xa, ya, za = Float64.((ax, ay, az))
-    ang = Float64(angle)
-    return WallCone(xc, yc, zc, xa, ya, za, ang, wid)
+function Wall(w::Cone, wid::Integer)
+    return __wall_cone(w._apex, w._axis, w._angle_r, wid)
 end

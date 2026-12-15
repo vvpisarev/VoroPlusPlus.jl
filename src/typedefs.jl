@@ -34,6 +34,24 @@ Abstract type for wall classes.
 abstract type AbstractWall end
 
 """
+    WallShape
+
+Abstract type for geometric shapes of walls.
+"""
+abstract type WallShape end
+
+"""
+    struct VoroPlusPlus.Wall <: AbstractWall
+
+Instantiation of a generic wall. This type is not exported.
+"""
+struct Wall <: AbstractWall
+    _handle::Any
+    _shape::WallShape
+    _id::Int32
+end
+
+"""
     Container
 
 Wrapper for Voro++ `container` type.

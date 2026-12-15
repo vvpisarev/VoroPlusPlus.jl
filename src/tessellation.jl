@@ -27,11 +27,13 @@ mutable struct Tessellation{C<:AbstractContainer, O<:ContainerIterationOrder}<:A
     ord::O
     const user_ids::Vector{Int32}
     const index::ParticleIndex
-    const walls::Vector{AbstractWall}
+    const walls::Vector{Wall}
+    _next_wall_id::Int32
 end
 
 function Tessellation(con::C, ord::O) where {C<:AbstractContainer, O<:ContainerIterationOrder}
-    return Tessellation{C,O}(con, ord, Int32[], ParticleIndex(), AbstractWall[])
+    next_wall_id = Int32(-7) # Wall IDs -1 to -6 are reserved for container walls
+    return Tessellation{C,O}(con, ord, Int32[], ParticleIndex(), Wall[], next_wall_id)
 end
 
 function Tessellation(con::AbstractContainer)

@@ -189,10 +189,10 @@ end
 
     add_point!(tess, (0.25, 0.25, 0.25))
     @test tess.index.n == 0                 # invalidated eagerly, rebuilt on next query
-    @test length(user_ids(tess)) == n + 1
+    @test length(id_tags(tess)) == n + 1
     ids1, w1 = sibson_weights(ip, xq)
     @test isapprox(sum(w1), 1.0; atol=1e-10)
-    @test user_ids(tess)[end] == n + 1
+    @test id_tags(tess)[end] == n + 1
 
     # InsertionOrder tessellations use the same internal IDs.
     tess_ins = voronoi_tessellation(
@@ -260,7 +260,7 @@ end
     # must invalidate the cached index.
     ip = SibsonInterpolator(tess)
     @test tess.index.n == length(pos)
-    add_wall!(tess, VoroPlusPlus.wall_plane((1.0, 0.0, 0.0), 0.9, -77))
+    add_wall!(tess, VoroPlusPlus.Plane((1.0, 0.0, 0.0), 0.9))
     @test length(tess.walls) == 1
     @test tess.index.n == 0
     sibson_weights(ip, (0.5, 0.5, 0.5))  # rebuilds the index with the wall
@@ -276,13 +276,14 @@ end
     # drops it.
     sibson_weights(ip, SVector(0.89, 0.5, 0.5))
     raw = neighbors(ip.ghost)
-    @test -77 in raw
-    @test !(-77 in neighbors(ip.ghost, tess))
+    # `raw` neighbors a wall
+    @test any(<(0), raw)
+    @test !any(<(0), neighbors(ip.ghost, tess))
 
     # `empty!` removes particles but keeps the wall and its Julia-side reference.
     empty!(tess)
     @test length(tess.walls) == 1
-    @test isempty(user_ids(tess))
+    @test isempty(id_tags(tess))
     @test tess.index.n == 0
 end
 

@@ -10,9 +10,10 @@ module VoroPlusPlus
 
     # Functions for Wall Class
     export AbstractWall
-    export wall_plane, wall_cylinder, wall_cone, wall_sphere
     export add_wall!
     export point_inside, point_inside_walls
+
+    export id_tag, position
 
     # Functions for Container Class
     export AbstractContainer

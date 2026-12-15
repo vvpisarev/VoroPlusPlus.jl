@@ -65,3 +65,17 @@ particle_type(::Type{<:Container}) = Particle{Nothing}
 particle_type(::Type{<:ContainerPoly}) = Particle{Float64}
 
 particle_type(::C) where {C<:Tessellation} = particle_type(C)
+
+"""
+    id_tag(p::Particle)
+
+Return the ID of a particle.
+"""
+id_tag(p::Particle) = p.id
+
+"""
+    position(p::Particle)
+
+Return the cartesian position of a particle.
+"""
+position(p::Particle) = p.pos
