@@ -22,7 +22,7 @@ module VoroPlusPlus
     export voronoi_tessellation
     export bounding_box, periodicity, ordering
     export max_radius
-    export add_point!, user_ids
+    export add_point!, id_tags
     export isinside
     export nearest_particle
     export compute_ghost_cell!

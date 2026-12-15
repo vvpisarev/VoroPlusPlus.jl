@@ -6,7 +6,7 @@ Iteration over a `Container` gives pairs `particle => cell` where `particle` is 
 ## Particle IDs
 
 `Particle.id` is always the **user-provided ID**. Voro++ itself stores sequential internal
-    IDs (`1..N`, insertion order); the mapping is kept in [`user_ids`](@ref) and applied
+    IDs (`1..N`, insertion order); the mapping is kept in [`id_tags`](@ref) and applied
     transparently by iteration, `eachparticle`, `Subset` iteration and
     [`nearest_particle`](@ref).
 
@@ -22,7 +22,7 @@ Cell face records are the one exception. A `Voro++` cell stores only the plane I
 for (particle, cell) in tess
     internal = neighbors(cell)                       # internal indices
     uids = neighbors(cell, tess)                     # user IDs, boundary/wall faces dropped
-    manual = [user_ids(tess)[i] for i in internal if i > 0]
+    manual = [id_tags(tess)[i] for i in internal if i > 0]
     @assert uids == manual
 end
 ```

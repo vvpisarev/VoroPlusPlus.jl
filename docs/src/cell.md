@@ -140,7 +140,7 @@ get_face_orders!
     Voro++ cell retains; it does not know which container it belongs to.
 
 To work with user IDs, use the tessellation-aware overloads, which translate through
-    [`user_ids`](@ref) and omit boundary/wall faces:
+    [`id_tags`](@ref) and omit boundary/wall faces:
 
 ```julia
 neighbors(cell, tess)               # user IDs

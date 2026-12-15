@@ -51,7 +51,7 @@ The vector is owned by `con` and must not be mutated. It is cleared in place by
 id_tags(con::Tessellation) = con.user_ids
 
 """
-    __user_id(con::Tessellation, internal)
+    __id_tag(con::Tessellation, internal)
 
 Translate an internal particle ID to its user ID.
 """
@@ -566,7 +566,7 @@ function nearest_particle(con::Tessellation, pos)
     xx, yy, zz = Float64.((tx, ty, tz))
     (; x, y, z, r, id) = __cxxwrap_find_voronoi_cell(__raw(con), xx, yy, zz)
     if r > 0
-        return Particle(__user_id(con, id), SVector(x, y, z), nothing)
+        return Particle(__id_tag(con, id), SVector(x, y, z), nothing)
     else
         # Failure sentinel: keep the raw ID, the position is NaN.
         return Particle(id, SVector(NaN, NaN, NaN), nothing)

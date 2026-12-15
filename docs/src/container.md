@@ -69,7 +69,7 @@ Public APIs that return a `Particle` — container iteration, `eachparticle`, `S
     iteration, [`nearest_particle`](@ref), and the drawing helpers — report **user IDs**.
     The cell-level neighbor APIs (`neighbors`, `get_neighbors!`, `append_neighbors!`,
     `face_neighbors`) report **internal indices**, because a Voro++ cell does not carry a
-    reference to its container; translate them with [`user_ids`](@ref) or use the
+    reference to its container; translate them with [`id_tags`](@ref) or use the
     tessellation-aware overloads (`neighbors(cell, tess)`, which drop non-positive
     boundary/wall entries).
 
@@ -78,7 +78,7 @@ The internal IDs are unique even when user IDs are not, which is what allows
     duplicate user IDs.
 
 ```@docs
-user_ids
+id_tags
 ```
 
 ## Geometric properties of a container

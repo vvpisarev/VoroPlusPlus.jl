@@ -59,7 +59,7 @@ end
 Return the neighbor index associated with the face `p`. This is the **internal** particle
     index stored by Voro++: positive for real particle faces, non-positive for container
     boundary or wall faces (the six initial box faces are `-1..-6`; walls use their wall
-    ID, default `-99`). Use `user_ids(tess)[id]` to translate a positive index to a user
+    ID, default `-99`). Use `id_tags(tess)[id]` to translate a positive index to a user
     ID.
 """
 face_neighbor(p::Polygon) = p._neigh_id

@@ -859,7 +859,7 @@ end
 Fill `v` with the neighbor **internal indices** stored in the cell `vc` (one per face).
     Real particle faces carry the internal particle ID `1..N`; non-positive values denote
     container-boundary or wall faces (the six initial box faces are `-1..-6`; walls use
-    their wall ID, default `-99`). Use [`user_ids`](@ref)`(tess)[id]` or the translated
+    their wall ID, default `-99`). Use [`id_tags`](@ref)`(tess)[id]` or the translated
     overload `get_neighbors!(v, vc, tess)` to obtain user IDs.
 """
 function get_neighbors!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell)
@@ -875,7 +875,7 @@ end
 Return the neighbor IDs of the cell `vc`. Without a tessellation the values are the
     **internal indices** stored in the cell (positive = particle face, non-positive =
     container boundary or wall). With a tessellation the returned values are **user IDs**,
-    translated through [`user_ids`](@ref)`(tess)`; boundary and wall faces are omitted.
+    translated through [`id_tags`](@ref)`(tess)`; boundary and wall faces are omitted.
     `vc` must come from `tess` (or a region/subset of it) for the translation to be
     meaningful.
 """
@@ -936,7 +936,7 @@ end
     get_neighbors!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell, tess::Tessellation)
 
 Fill `v` with the **user IDs** of the particle neighbors of `vc`, translating the internal
-    indices through [`user_ids`](@ref)`(tess)`. Non-positive (boundary/wall) faces are
+    indices through [`id_tags`](@ref)`(tess)`. Non-positive (boundary/wall) faces are
     omitted.
 """
 function get_neighbors!(
@@ -945,7 +945,7 @@ function get_neighbors!(
     internal = get_neighbors!(Int32[], vc)
     empty!(v)
     for id in internal
-        id > 0 && push!(v, __user_id(tess, id))
+        id > 0 && push!(v, __id_tag(tess, id))
     end
     return v
 end
@@ -954,14 +954,14 @@ end
     append_neighbors!(v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell, tess::Tessellation)
 
 Append the **user IDs** of the particle neighbors of `vc` to `v`, translating the internal
-    indices through [`user_ids`](@ref)`(tess)`. Boundary faces and walls are omitted.
+    indices through [`id_tags`](@ref)`(tess)`. Boundary faces and walls are omitted.
 """
 function append_neighbors!(
     v::AbstractVector{<:Integer}, vc::AbstractVoronoiCell, tess::Tessellation,
 )
     internal = get_neighbors!(Int32[], vc)
     for id in internal
-        id > 0 && push!(v, __user_id(tess, id))
+        id > 0 && push!(v, __id_tag(tess, id))
     end
     return v
 end

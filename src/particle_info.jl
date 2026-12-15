@@ -43,7 +43,7 @@ end
 
 function Particle(con::Tessellation, pinfo::CxxParticleInfo)
     (; x, y, z, r, id) = pinfo
-    return Particle(__raw(con), (__user_id(con, id), x, y, z, r))
+    return Particle(__raw(con), (__id_tag(con, id), x, y, z, r))
 end
 
 Particle(con::Tessellation, itr...) = Particle(__raw(con), itr...)

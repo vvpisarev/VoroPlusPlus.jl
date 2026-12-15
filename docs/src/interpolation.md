@@ -149,7 +149,7 @@ The public ID model is described in [Iteration](@ref):
   natural choice for arbitrary IDs:
 
 ```julia
-values = Dict(uid => f(pos) for (uid, pos) in zip(user_ids(tess), positions))
+values = Dict(uid => f(pos) for (uid, pos) in zip(id_tags(tess), positions))
 interpolate(ip, values, xq)
 ```
 

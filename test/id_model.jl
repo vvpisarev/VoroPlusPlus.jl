@@ -8,9 +8,9 @@
     uids = Int32.(1000 .+ randperm(rng, n))
     tess = voronoi_tessellation(pos; bounds=bounds, id=uids)
 
-    @test user_ids(tess) isa Vector{Int32}
-    @test length(user_ids(tess)) == n
-    @test sort(user_ids(tess)) == sort(uids)
+    @test id_tags(tess) isa Vector{Int32}
+    @test length(id_tags(tess)) == n
+    @test sort(id_tags(tess)) == sort(uids)
 
     # All Particle-producing surfaces report user IDs.
     @test all(p -> p.id in uids, eachparticle(tess))
@@ -28,7 +28,7 @@
         internal = neighbors(cell)
         @test any(>(0), internal)
         @test all(i -> i != 0, internal)
-        translated = [user_ids(tess)[i] for i in internal if i > 0]
+        translated = [id_tags(tess)[i] for i in internal if i > 0]
         @test neighbors(cell, tess) == translated
         @test get_neighbors!(Int32[], cell, tess) == translated
         @test append_neighbors!(Int32[], cell, tess) == translated
@@ -51,19 +51,19 @@ end
 
     raw = VoroPlusPlus.container(bounds=bounds, nblocks=(4, 4, 4))
     tess2 = VoroPlusPlus.Tessellation(raw)
-    @test isempty(user_ids(tess2))
+    @test isempty(id_tags(tess2))
     add_point!(tess2, (0.1, 0.1, 0.1))
     add_point!(tess2, Int32(42), (0.9, 0.9, 0.9))
-    @test user_ids(tess2) == Int32[1, 42]
+    @test id_tags(tess2) == Int32[1, 42]
     @test sort(Int32[p.id for p in eachparticle(tess2)]) == Int32[1, 42]
 
     # `empty!` clears the user-ID vector in place, so aliases stay valid.
-    buf = user_ids(tess2)
+    buf = id_tags(tess2)
     empty!(tess2)
-    @test user_ids(tess2) === buf
+    @test id_tags(tess2) === buf
     @test isempty(buf)
     add_point!(tess2, Int32(7), (0.5, 0.5, 0.5))
-    @test user_ids(tess2) == Int32[7]
+    @test id_tags(tess2) == Int32[7]
 
     # A Subset created before empty! sees the updated alias.
     s = sphere_region(tess2, (0.5, 0.5, 0.5), 0.4)
@@ -75,7 +75,7 @@ end
     poly = polydisperse_container(; bounds=bounds, nblocks=(4, 4, 4))
     add_point!(poly, (0.1, 0.1, 0.1), 0.05)
     add_point!(poly, Int32(99), (0.9, 0.9, 0.9), 0.05)
-    @test user_ids(poly) == Int32[1, 99]
+    @test id_tags(poly) == Int32[1, 99]
     @test all(p -> p.id in (1, 99) && p.radius == 0.05, eachparticle(poly))
 end
 

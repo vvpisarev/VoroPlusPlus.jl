@@ -474,7 +474,7 @@ Interpolate `values` at the query point `xq` using the Sibson natural-neighbor w
 For an `AbstractVector`, `values[i]` is the value of the particle with **internal ID
     `i`**, i.e. the vector is indexed by insertion order (`values[i]` belongs to the
     `i`-th particle passed to `add_point!`). Pass a vector of length at least
-    `length(user_ids(tess))`. Values may be scalars or any type supporting multiplication
+    `length(id_tags(tess))`. Values may be scalars or any type supporting multiplication
     by a scalar and addition (for example `SVector`s); the accumulator type is
     `Base.promote_op(*, eltype(values), Float64)`, so integer values promote to floating
     point.
@@ -495,7 +495,7 @@ For an `AbstractDict`, values are looked up by **user ID**, so arbitrary (includ
     duplicate-free) user-provided IDs work:
 
 ```julia
-values = Dict(uid => f(pos) for (uid, pos) in zip(user_ids(tess), positions))
+values = Dict(uid => f(pos) for (uid, pos) in zip(id_tags(tess), positions))
 interpolate(ip, values, xq)
 ```
 
@@ -698,7 +698,7 @@ In the vector form, `values` is a vector of per-particle scalar values and `resu
 In the array form, the last dimension of `values` indexes particles and the last dimension
     of `results` indexes query points. `results` and `values` must have the same number of
     dimensions and the same leading shape; `size(results, ndims(results)) == length(xs)`
-    and `size(values, ndims(values)) >= length(user_ids(ip.tess))`.
+    and `size(values, ndims(values)) >= length(id_tags(ip.tess))`.
 
 The array form writes each result directly into a view of `results`; it does not allocate
     a separate result array per query point.
