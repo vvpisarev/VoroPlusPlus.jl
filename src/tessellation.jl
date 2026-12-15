@@ -41,6 +41,20 @@ function Tessellation(con::AbstractContainer)
 end
 
 """
+    __tessellation_view(con, user_ids)
+
+Internal helper used by the parallel domain decomposition to create a `Tessellation`
+    view over an existing raw container and local-to-user ID mapping.
+"""
+function __tessellation_view(
+    con::C, user_ids::Vector{Int32}
+) where {C<:AbstractContainer}
+    return Tessellation{C,UnspecifiedOrder}(
+        con, UnspecifiedOrder(), user_ids, ParticleIndex(), Wall[], Int32(-7)
+    )
+end
+
+"""
     id_tags(con::Tessellation) -> Vector{Int32}
 
 Return the vector mapping insertion-order particle index to user-provided IDs:

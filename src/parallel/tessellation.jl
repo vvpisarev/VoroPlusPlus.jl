@@ -21,6 +21,8 @@ struct ExtendedContainer{T<:Union{Container,ContainerPoly}}
     y_max::Float64
     z_min::Float64
     z_max::Float64
+    user_ids::Vector{Int32} # local internal ID -> global particle ID
+    domain_index::Int
 end
 
 """
@@ -139,6 +141,7 @@ function generate_containers(
     range_x = range(x_min; stop=x_max, length=nnx+1)
     range_y = range(y_min; stop=y_max, length=nny+1)
     range_z = range(z_min; stop=z_max, length=nnz+1)
+    linear_indices = LinearIndices((nnx, nny, nnz))
     ilscale = cbrt(nparticles / (OPT_PART_PER_BLOCK * lx * ly * lz))
     ox_min, oy_min, oz_min = (x_min, y_min, z_min) .- periodic .* d_skin
     ox_max, oy_max, oz_max = (x_max, y_max, z_max) .+ periodic .* d_skin
@@ -174,6 +177,8 @@ function generate_containers(
             y_in_hi,
             z_in_lo,
             z_in_hi,
+            Int32[],
+            Int(linear_indices[ind]),
         )
     end
 
@@ -325,9 +330,12 @@ function voronoi_tessellation(
     @sync for i_con in 1:ntasks
         @spawn let
             work = workload[i_con]
-            con = tessellation.subdomains.domain[i_con].con
+            sub = tessellation.subdomains.domain[i_con]
+            con = sub.con
+            user_ids = sub.user_ids
             for i_part in work
-                __cxxwrap_put!(con, id[i_part], trunc_pos[i_part]...)
+                push!(user_ids, id[i_part])
+                __cxxwrap_put!(con, Int32(length(user_ids)), trunc_pos[i_part]...)
             end
         end
 
@@ -350,7 +358,7 @@ end
 ############################################################
 # Subdomain iteration
 function Subset(con::ExtendedContainer)
-    return Subset(con.con)
+    return Subset(con.con, con.user_ids)
 end
 
 function __subdomain_subset(con::ExtendedContainer)

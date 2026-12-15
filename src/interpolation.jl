@@ -233,13 +233,15 @@ Return the internal ID of the nearest particle when `q` is within `1e-8` box sca
     invalid. The internal ID comes directly from `find_voronoi_cell`, so no user-ID
     translation or full-index search is needed (and duplicate user IDs are irrelevant).
 """
-function __sibson_fallback_id(tess::Tessellation, q)
+function __sibson_fallback_id(
+    tess::Tessellation, q, box_scale::Float64=__box_scale(tess)
+)
     (; x, y, z, r, id) = __cxxwrap_find_voronoi_cell(
         __raw(tess), Float64(q[1]), Float64(q[2]), Float64(q[3]),
     )
     r > 0 || return Int32(0)
     d = minimum_image_distance(tess, SVector(x, y, z), q)
-    d <= 1e-8 * __box_scale(tess) || return Int32(0)
+    d <= 1e-8 * box_scale || return Int32(0)
     return Int32(id)
 end
 
@@ -252,7 +254,9 @@ Prepare a query: compute the ghost cell and fill `ip.ne` with the raw face-neigh
     `(0.0, fallback_id)` where `fallback_id > 0` selects the single-particle fallback and
     `0` means an empty result.
 """
-function __sibson_setup!(ip::SibsonInterpolator, q, rq::Float64)
+function __sibson_setup!(
+    ip::SibsonInterpolator, q, rq::Float64, box_scale::Float64=__box_scale(ip.tess)
+)
     tess = ip.tess
     ghost = ip.ghost
     empty!(ip.ne)
@@ -262,11 +266,11 @@ function __sibson_setup!(ip::SibsonInterpolator, q, rq::Float64)
         compute_ghost_cell!(ghost, tess, q)
     end
     if !isvalid(ghost)
-        return 0.0, __sibson_fallback_id(tess, q)
+        return 0.0, __sibson_fallback_id(tess, q, box_scale)
     end
     ghost_volume = volume(ghost)
     if !(ghost_volume > 0.0)
-        return 0.0, __sibson_fallback_id(tess, q)
+        return 0.0, __sibson_fallback_id(tess, q, box_scale)
     end
     __get_neighbors_raw!(ip.ne, __raw(ghost))
     return ghost_volume, Int32(0)
@@ -295,6 +299,54 @@ function __stolen_volume!(
     end
     stolen = V - volume(ip.scratch)
     return stolen > 1e-12 * V ? stolen : 0.0
+end
+
+@inline __value_id(::Nothing, j::Integer) = Int(j)
+@inline __value_id(value_ids::AbstractVector{<:Integer}, j::Integer) =
+    Int(@inbounds value_ids[j])
+
+"""
+    __sibson_interpolate_value(ip, values, q, rq, normalize, value_ids, box_scale)
+
+Evaluate scalar values at an already validated and parsed query `q`. `value_ids` maps
+    local internal particle IDs of `ip.tess` to value-array indices (`nothing` means use
+    the internal IDs directly).
+"""
+function __sibson_interpolate_value(
+    ip::SibsonInterpolator,
+    values::AbstractVector,
+    q,
+    rq::Float64,
+    normalize::Bool,
+    value_ids,
+    box_scale::Float64,
+)
+    Tacc = Base.promote_op(*, eltype(values), Float64)
+    # `zero(Tacc)` is not defined for every value type that supports accumulation;
+    # multiplying the first value by 0.0 gives the correct zero of the promoted type.
+    acc = convert(Tacc, values[firstindex(values)] * 0.0)
+    ghost_volume, fallback_id = __sibson_setup!(ip, q, rq, box_scale)
+    if fallback_id > 0
+        return values[__value_id(value_ids, fallback_id)] * 1.0
+    end
+    ghost_volume > 0.0 || return acc * 0.0
+
+    idx = __get_index!(ip.tess)
+    raw = __raw(ip.tess)
+    empty!(ip.seen)
+    total = 0.0
+    for j in ip.ne
+        j > 0 || continue              # boundary/wall faces are non-positive
+        j in ip.seen && continue
+        push!(ip.seen, j)
+        (1 <= Int(j) <= idx.n) || continue
+        stolen = __stolen_volume!(ip, j, idx, raw, q, rq)
+        acc += values[__value_id(value_ids, j)] * stolen
+        total += stolen
+    end
+    total > 0.0 || return acc * 0.0
+    denom = normalize ? total : ghost_volume
+    return acc / denom
 end
 
 # Output helpers for the mutating weights API. `Vector`s are cleared and grown with
@@ -517,32 +569,9 @@ function interpolate(
             ),
         )
     q, rr = __parse_query(ip.tess, xq, rq)
-    Tacc = Base.promote_op(*, eltype(values), Float64)
-    # `zero(Tacc)` is not defined for every value type that supports accumulation;
-    # multiplying the first value by 0.0 gives the correct zero of the promoted type.
-    acc = convert(Tacc, values[firstindex(values)] * 0.0)
-    ghost_volume, fallback_id = __sibson_setup!(ip, q, rr)
-    if fallback_id > 0
-        return values[fallback_id] * 1.0
-    end
-    ghost_volume > 0.0 || return acc * 0.0
-
-    idx = __get_index!(ip.tess)
-    raw = __raw(ip.tess)
-    empty!(ip.seen)
-    total = 0.0
-    for j in ip.ne
-        j > 0 || continue              # boundary/wall faces are non-positive
-        j in ip.seen && continue
-        push!(ip.seen, j)
-        (1 <= Int(j) <= idx.n) || continue
-        stolen = __stolen_volume!(ip, j, idx, raw, q, rr)
-        acc += values[j] * stolen
-        total += stolen
-    end
-    total > 0.0 || return acc * 0.0
-    denom = normalize ? total : ghost_volume
-    return acc / denom
+    return __sibson_interpolate_value(
+        ip, values, q, rr, normalize, nothing, __box_scale(ip.tess),
+    )
 end
 
 function interpolate(
@@ -582,6 +611,53 @@ function interpolate(
 end
 
 """
+    __interpolate_into_prepared!(res, ip, values, q, rq, normalize, value_ids, box_scale)
+
+Fill `res` with the array-valued interpolation at an already validated and parsed query
+    `q`. `value_ids` maps local internal particle IDs of `ip.tess` to value-array indices
+    (`nothing` means use the internal IDs directly).
+"""
+function __interpolate_into_prepared!(
+    res::AbstractArray,
+    ip::SibsonInterpolator,
+    values::AbstractArray,
+    q,
+    rq::Float64,
+    normalize::Bool,
+    value_ids,
+    box_scale::Float64,
+)
+    n = ndims(values)
+    # Multiply the first slice by 0.0 to get a zero of the promoted value type without
+    # requiring `zero(eltype(values))` to exist.
+    res .= selectdim(values, n, 1) .* 0.0
+    ghost_volume, fallback_id = __sibson_setup!(ip, q, rq, box_scale)
+    if fallback_id > 0
+        res .= selectdim(values, n, __value_id(value_ids, fallback_id)) .* 1.0
+        return res
+    end
+    ghost_volume > 0.0 || return res
+
+    idx = __get_index!(ip.tess)
+    raw = __raw(ip.tess)
+    empty!(ip.seen)
+    total = 0.0
+    for j in ip.ne
+        j > 0 || continue              # boundary/wall faces are non-positive
+        j in ip.seen && continue
+        push!(ip.seen, j)
+        (1 <= Int(j) <= idx.n) || continue
+        stolen = __stolen_volume!(ip, j, idx, raw, q, rq)
+        res .+= selectdim(values, n, __value_id(value_ids, j)) .* stolen
+        total += stolen
+    end
+    total > 0.0 || return res
+    denom = normalize ? total : ghost_volume
+    res ./= denom
+    return res
+end
+
+"""
     __interpolate_into!(res, ip, values::AbstractArray, xq; normalize=true, rq=0.0)
 
 Fill `res` with the natural-neighbor interpolation of the array-valued `values` at `xq`.
@@ -609,35 +685,11 @@ function __interpolate_into!(
                 "the last dimension of `values` has length $(size(values, n)), but the " *
                 "tessellation has $(length(ip.tess.user_ids)) particles",
             ),
-        )
+    )
     q, rr = __parse_query(ip.tess, xq, rq)
-    # Multiply the first slice by 0.0 to get a zero of the promoted value type without
-    # requiring `zero(eltype(values))` to exist.
-    res .= selectdim(values, n, 1) .* 0.0
-    ghost_volume, fallback_id = __sibson_setup!(ip, q, rr)
-    if fallback_id > 0
-        res .= selectdim(values, n, Int(fallback_id)) .* 1.0
-        return res
-    end
-    ghost_volume > 0.0 || return res
-
-    idx = __get_index!(ip.tess)
-    raw = __raw(ip.tess)
-    empty!(ip.seen)
-    total = 0.0
-    for j in ip.ne
-        j > 0 || continue              # boundary/wall faces are non-positive
-        j in ip.seen && continue
-        push!(ip.seen, j)
-        (1 <= Int(j) <= idx.n) || continue
-        stolen = __stolen_volume!(ip, j, idx, raw, q, rr)
-        res .+= selectdim(values, n, j) .* stolen
-        total += stolen
-    end
-    total > 0.0 || return res
-    denom = normalize ? total : ghost_volume
-    res ./= denom
-    return res
+    return __interpolate_into_prepared!(
+        res, ip, values, q, rr, normalize, nothing, __box_scale(ip.tess),
+    )
 end
 
 """
