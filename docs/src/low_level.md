@@ -5,7 +5,7 @@ This page documents the raw CxxWrap interface generated from the C++ wrapper in
 summarizes how much of the public Voro++ API that wrapper covers. The status was
 checked against wrapper v0.3.1 (`src/wrapper.cpp`, `src/containers.cpp`,
 `src/loops.cpp`, and `src/cell.cpp`) and the Voro++ 0.4.6 headers in the `voro`
-checkout at `2cb6cef`.
+checkout at `43d460b`.
 
 The names below are the raw CxxWrap registrations. Functions whose names begin with
 `__cxxwrap_` adapt the C++ API for Julia (for example by returning a struct or by
@@ -338,9 +338,7 @@ page for why `voronoicell` is absent.
 | `vertices` | `void vertices(std::vector<double> &v)` | `__cxxwrap_vertices!(v, vc)` | ✅ |
 | `vertices` | `void vertices(double x, double y, double z, std::vector<double> &v)` | `__cxxwrap_vertices!(v, vc, x, y, z)` | ✅ |
 | **Face information** | | | |
-| `solid_angles` | `void solid_angles(std::vector<double> &v)` | — | ❌ |
 | `face_areas` | `void face_areas(std::vector<double> &v)` | `__cxxwrap_face_areas!(v, vc)` | ✅ |
-| `minkowski` | `void minkowski(double r, double &ar, double &vo)` | — | ❌ |
 | `face_orders` | `void face_orders(std::vector<int> &v)` | `__cxxwrap_face_orders!(v, vc)` | ✅ |
 | `face_freq_table` | `void face_freq_table(std::vector<int> &v)` | `__cxxwrap_face_freq_table!(v, vc)` | ✅ |
 | `face_vertices` | `void face_vertices(std::vector<int> &v)` | `__cxxwrap_face_vertices!(v, vc)` | ✅ |
@@ -420,11 +418,13 @@ four concrete C++ wall types, but the supported way to create walls is the shape
 plus the private `__wall_*` factories, which return `VoroPlusPlus.Wall` handles. The
 abstract `wall` class and `wall_list` are not mapped.
 `add_wall` is now used at the `Tessellation` level: `add_wall!(tess, shape)` retains the
-`Wall` and installs its handle through `__cxxwrap_add_wall!(con, wall._handle)`; calling
-`__cxxwrap_add_wall!` (or the internal `VoroPlusPlus.__add_wall!`) on a raw container
-remains possible but leaves lifetime management to the caller. A cell is cut by the
-installed walls through `__cxxwrap_apply_walls!(vc, con, x, y, z)`. The per-wall
-`cut_cell` overloads are not exported directly.
+`Wall` and installs its handle through `__cxxwrap_add_wall!(con, wall._handle)`; for a raw
+`AbstractContainer`, the internal `VoroPlusPlus.__add_wall!` accepts C++ wall handles
+directly, and the caller must keep the wall object alive for as long as the container is
+used. A cell is cut by the installed walls through
+`__cxxwrap_apply_walls!(vc, con, x, y, z)`. The per-wall `cut_cell` overloads are not
+exported directly as of v0.3 wrapper; the exported [`cut_cell!`](@ref) mirrors them in
+pure Julia on the Julia-side wall shapes.
 
 ```@docs
 VoroPlusPlus.__add_wall!
@@ -443,7 +443,6 @@ VoroPlusPlus.__add_wall!
 | `wall`, `wall_list` | Not mapped; only the four concrete wall types are registered. |
 | `c_loop_base` | Not mapped; the common methods are registered on each concrete loop type. |
 | `voro_compute<>` | Internal computation helper; not exposed. |
-| Voro++ 2D library and `zeo` | Outside the scope of this wrapper. |
 
 ## Summary of remaining gaps
 

@@ -9,7 +9,7 @@ Voro++ now receives sequential **internal** particle IDs `1..N` in insertion ord
     each other, so duplicate user IDs are supported (they were previously silently
     ambiguous for neighbor-based algorithms).
 
-- New exported `id_tags(tess)` returns the internal→user ID vector.
+- New exported `id_tags(tess)` returns the internal→user ID mapping.
 - `add_point!(tess, id, pos)` keeps its meaning: `id` is a **user** ID. New convenience
   overloads `add_point!(tess, pos)` and `add_point!(tess, pos, r)` default the user ID to
   the next internal ID.
@@ -42,11 +42,16 @@ returned C++ wall objects.
   tessellation. Voro++ stores only a non-owning `wall*`, so this retention fixes the
   dangling-pointer segfault that temporary Julia wall objects could previously cause.
 - Wall IDs are never reused, even after `empty!` (which keeps the walls). Read them
-  back with `id_tag(wall)`.
+  back with `id_tag(wall)`; the shape is available through `VoroPlusPlus.shape(wall)`.
 - `point_inside(pt, shape)` has Julia implementations mirroring the C++ checks, so the
   Julia shapes and the C++ handles agree on edge cases. `point_inside` on unknown
   `WallShape` subtypes throws; custom Julia-side walls with full cut support are
   planned for 0.4.
+- New exported `cut_cell!(vc, shape, (x, y, z); wall_id=-99)` (and the `Wall` overload
+  `cut_cell!(vc, wall, (x, y, z))`) cuts a `CheckedVoronoiCell` by a wall shape from the
+  Julia side, mirroring Voro++'s `wall::cut_cell` step-by-step (same plane construction,
+  the same `1e-5` skip thresholds, and the wall ID as the new-face tag). It returns `vc`
+  and invalidates it when the cut destroys the cell.
 - Raw containers are served by the internal `VoroPlusPlus.__add_wall!(con, w)`, which
   takes C++ wall handles and is developer-facing; the caller keeps the handle alive.
 

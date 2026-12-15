@@ -12,6 +12,7 @@ module VoroPlusPlus
     export AbstractWall
     export add_wall!
     export point_inside, point_inside_walls
+    export cut_cell!
 
     export id_tag, position
 

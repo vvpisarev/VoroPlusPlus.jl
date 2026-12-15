@@ -46,3 +46,4 @@ test/image_data/*.png
 .vscode
 .agents
 .known_issues
+LOCAL_PATHS.md

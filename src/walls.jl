@@ -195,11 +195,124 @@ function point_inside(pt, w::Cone)
 end
 
 """
+    cut_cell!(vc::CheckedVoronoiCell, shape::WallShape, (x, y, z); wall_id=-99)
+    cut_cell!(vc::CheckedVoronoiCell, w::Wall, (x, y, z))
+
+Cut cell `vc` by wall `shape` (or `w`), mirroring Voro++'s `voro::wall::cut_cell`
+    interface. The Julia implementation mirrors the C++ `cut_cell_base` operation
+    step-by-step (same floating-point operations, same edge-case behavior), so the
+    Julia-side cut produces the same cell state as the C++ wall cut.
+
+`vc` must hold a cell in the cell-centered relative coordinates used by Voro++, and
+    `(x, y, z)` is the absolute position of the particle owning the cell (the cell
+    center), in the same coordinate system as the wall geometry. `wall_id` is the ID
+    recorded on the faces created by the cut (the C++ wall's `w_id`); it defaults to
+    `-99`, the Voro++ default wall ID. The `Wall` method uses [`id_tag`](@ref) as the
+    wall ID.
+
+A planar wall cuts the cell exactly. Spherical, cylindrical, and conical walls are
+    approximated by a single plane applied at the point of the wall closest to the cell
+    center; this works well for particle arrangements packed against the wall, but loses
+    accuracy for sparse particle distributions (the same approximation Voro++ applies).
+
+Return `vc`. If the cut destroys the cell, `vc` is invalidated (`isvalid(vc) === false`).
+    Cutting an already invalid `vc` is a no-op, matching the C++ behavior of cutting a
+    destroyed cell.
+
+For any `WallShape` subtype other than the four built-in shapes this throws
+    `ArgumentError`; custom Julia-side walls are planned for v0.4.
+"""
+function cut_cell!(vc::CheckedVoronoiCell, shape::WallShape, pos; wall_id::Integer=-99)
+    throw(ArgumentError("`cut_cell!(vc, ::$(typeof(shape)), pos)` is not implemented by user"))
+end
+
+function cut_cell!(vc::CheckedVoronoiCell, w::Sphere, pos; wall_id::Integer=-99)
+    isvalid(vc) || return vc
+    xx, yy, zz = pos
+    x, y, z = Float64.((xx, yy, zz))
+    xc, yc, zc = w._center
+    rc = w._radius
+    dx, dy, dz = (x, y, z) .- (xc, yc, zc)
+    dq = dx*dx + dy*dy + dz*dz
+    if dq > 1e-5
+        dq = 2*(sqrt(dq)*rc - dq)
+        vc._valid = Bool(__cxxwrap_nplane!(vc._cell, dx, dy, dz, dq, convert(Int32, wall_id)))
+    end
+    return vc
+end
+
+function cut_cell!(vc::CheckedVoronoiCell, w::Plane, pos; wall_id::Integer=-99)
+    isvalid(vc) || return vc
+    xx, yy, zz = pos
+    x, y, z = Float64.((xx, yy, zz))
+    nx, ny, nz = w._normal
+    d = w._offset
+    dq = 2*(d - x*nx - y*ny - z*nz)
+    vc._valid = Bool(__cxxwrap_nplane!(vc._cell, nx, ny, nz, dq, convert(Int32, wall_id)))
+    return vc
+end
+
+function cut_cell!(vc::CheckedVoronoiCell, w::Cylinder, pos; wall_id::Integer=-99)
+    isvalid(vc) || return vc
+    xx, yy, zz = pos
+    x, y, z = Float64.((xx, yy, zz))
+    xc, yc, zc = w._origin
+    ax, ay, az = w._axis
+    rc = w._radius
+    asi = 1/(ax*ax + ay*ay + az*az)
+    dx, dy, dz = (x, y, z) .- (xc, yc, zc)
+    pa = (dx*ax + dy*ay + dz*az)*asi
+    dx, dy, dz = (dx, dy, dz) .- (ax, ay, az) .* pa
+    pa = dx*dx + dy*dy + dz*dz
+    if pa > 1e-5
+        pa = 2*(sqrt(pa)*rc - pa)
+        vc._valid = Bool(__cxxwrap_nplane!(vc._cell, dx, dy, dz, pa, convert(Int32, wall_id)))
+    end
+    return vc
+end
+
+function cut_cell!(vc::CheckedVoronoiCell, w::Cone, pos; wall_id::Integer=-99)
+    isvalid(vc) || return vc
+    xx, yy, zz = pos
+    x, y, z = Float64.((xx, yy, zz))
+    xc, yc, zc = w._apex
+    ax, ay, az = w._axis
+    ang = w._angle_r
+    asi = 1/(ax*ax + ay*ay + az*az)
+    sang, cang = sincos(ang)
+    dx, dy, dz = (x, y, z) .- (xc, yc, zc)
+    pa = (dx*ax + dy*ay + dz*az)*asi
+    dx, dy, dz = (dx, dy, dz) .- (ax, ay, az) .* pa
+    pa = dx*dx + dy*dy + dz*dz
+    if pa > 1e-5
+        pa = 1/sqrt(pa)
+        q = sqrt(asi)
+        xf, yf, zf = -sang*q .* (ax,ay, az) .+ cang*pa .* (dx, dy, dz)
+        pa = 2*(xf*(xc - x) + yf*(yc - y) + zf*(zc - z))
+        vc._valid = Bool(__cxxwrap_nplane!(vc._cell, xf, yf, zf, pa, convert(Int32, wall_id)))
+    end
+    return vc
+end
+
+function cut_cell!(vc::CheckedVoronoiCell, w::Wall, pos)
+    return cut_cell!(vc, w._shape, pos; wall_id=id_tag(w))
+end
+
+"""
     id_tag(w::Wall)
 
 Get the ID of a wall.
 """
 id_tag(w::Wall) = w._id
+
+"""
+    VoroPlusPlus.shape(w::Wall)::WallShape
+
+Return the shape of the wall.
+
+This function is unexported.
+"""
+shape(w::Wall) = w._shape
 
 """
     add_wall!(tess::Tessellation, shape::WallShape)
@@ -210,7 +323,8 @@ A [`VoroPlusPlus.Wall`](@ref) handle is built from the shape, assigned an auto-g
     unique, non-positive wall ID (starting at `-7`; `-1..-6` are reserved for the six
     container walls), and retained in `tess` so that the C++ container's non-owning
     `wall*` cannot dangle (Voro++ does not copy the wall). Read the ID back with
-    [`id_tag`](@ref). IDs are never reused, even after `empty!`.
+    [`id_tag`](@ref) and the shape with [`VoroPlusPlus.shape`](@ref). IDs are never
+    reused, even after `empty!`.
 
 Adding a wall also invalidates the cached [`ParticleIndex`](@ref), because wall cuts
     change the cell volumes cached there. Walls are not removed by `empty!`.

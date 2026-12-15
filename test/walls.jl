@@ -24,6 +24,18 @@
         @test id_tag(w) == w._id == Int32(-6 - i)
     end
 
+    # `shape` returns the shape that was passed to `add_wall!`.
+    added = (
+        VoroPlusPlus.Plane((1.0, 0.0, 0.0), 0.9),
+        VoroPlusPlus.Sphere((0.5, 0.5, 0.5), 0.6),
+        VoroPlusPlus.Cylinder((0.5, 0.5, 0.0), (0.0, 0.0, 1.0), 0.5),
+        VoroPlusPlus.Cone((0.5, 0.5, 0.0), (0.0, 0.0, 1.0), 0.6),
+    )
+    for (w, s) in zip(tess.walls, added)
+        @test VoroPlusPlus.shape(w) isa VoroPlusPlus.WallShape
+        @test VoroPlusPlus.shape(w) == s
+    end
+
     # `empty!` keeps the walls; the next wall gets a fresh ID and the refilled
     # tessellation works.
     empty!(tess)
@@ -60,7 +72,7 @@ end
 
     for (shape, wall) in shapes
         handle = wall._handle
-        @test wall._shape == shape
+        @test VoroPlusPlus.shape(wall) == shape
         inside = 0
         for _ in 1:npts
             pt = (rand(rng), rand(rng), rand(rng))
@@ -121,6 +133,8 @@ end
 @testset "Walls: unknown WallShape subtype" begin
     struct MyShape <: VoroPlusPlus.WallShape end
     @test_throws ArgumentError point_inside((0.0, 0.0, 0.0), MyShape())
+    cell = VoroPlusPlus.CheckedVoronoiCell(voronoicell_box((-0.4, -0.4, -0.4), (0.4, 0.4, 0.4)), true)
+    @test_throws ArgumentError cut_cell!(cell, MyShape(), (0.5, 0.5, 0.5))
 end
 
 @testset "Walls: wall cuts cells" begin
@@ -145,6 +159,77 @@ end
     @test isinside((0.4, 0.5, 0.5), cut)
     @test !isinside((0.6, 0.5, 0.5), cut)
     @test isinside((0.6, 0.5, 0.5), ref)
+end
+
+@testset "Walls: cut_cell! mirrors the C++ wall cut" begin
+    # For each shape, apply the C++ wall cut through `apply_walls` and the Julia-side
+    # `cut_cell!` to identical cells, and require bit-identical results.
+    shapes = (
+        (VoroPlusPlus.Plane((1.0, -2.0, 0.5), 0.9), VoroPlusPlus.__wall_plane((1.0, -2.0, 0.5), 0.9, -77)),
+        (VoroPlusPlus.Sphere((0.55, 0.4, 0.6), 0.5), VoroPlusPlus.__wall_sphere((0.55, 0.4, 0.6), 0.5, -77)),
+        (
+            VoroPlusPlus.Cylinder((0.4, 0.3, 0.2), (0.5, 1.0, -0.25), 0.45),
+            VoroPlusPlus.__wall_cylinder((0.4, 0.3, 0.2), (0.5, 1.0, -0.25), 0.45, -77),
+        ),
+        (
+            VoroPlusPlus.Cone((0.5, 0.5, 0.2), (0.1, -0.2, 1.0), 0.45),
+            VoroPlusPlus.__wall_cone((0.5, 0.5, 0.2), (0.1, -0.2, 1.0), 0.45, -77),
+        ),
+    )
+    centers = ((0.5, 0.5, 0.5), (0.3, 0.6, 0.45), (0.62, 0.41, 0.55))
+    for (shape, wall) in shapes, pos in centers
+        con = VoroPlusPlus.container(; bounds = ((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)), nblocks = (2, 2, 2))
+        VoroPlusPlus.__add_wall!(con, wall._handle)
+
+        cpp_cell = VoroPlusPlus.CheckedVoronoiCell(voronoicell_box((-0.4, -0.4, -0.4), (0.4, 0.4, 0.4)), true)
+        jl_cell = VoroPlusPlus.CheckedVoronoiCell(voronoicell_box((-0.4, -0.4, -0.4), (0.4, 0.4, 0.4)), true)
+
+        cpp_alive = Bool(VoroPlusPlus.__cxxwrap_apply_walls!(VoroPlusPlus.__raw(cpp_cell), con, pos...))
+        @test cut_cell!(jl_cell, shape, pos; wall_id=Int32(-77)) === jl_cell
+
+        @test isvalid(jl_cell) == cpp_alive == isvalid(cpp_cell)
+        @test volume(jl_cell) == volume(cpp_cell)
+        @test vertex_positions(Vector, jl_cell) == vertex_positions(Vector, cpp_cell)
+        @test neighbors(jl_cell) == neighbors(cpp_cell)
+
+        # The `Wall` method delegates to the shape with `id_tag(w)` and matches as well.
+        wall_cell = VoroPlusPlus.CheckedVoronoiCell(voronoicell_box((-0.4, -0.4, -0.4), (0.4, 0.4, 0.4)), true)
+        @test cut_cell!(wall_cell, wall, pos) === wall_cell
+        @test isvalid(wall_cell) == cpp_alive
+        @test neighbors(wall_cell) == neighbors(cpp_cell)
+    end
+
+    # Wall faces are tagged with the wall ID (default -99 matches the C++ default).
+    cell = VoroPlusPlus.CheckedVoronoiCell(voronoicell_box((-0.4, -0.4, -0.4), (0.4, 0.4, 0.4)), true)
+    cut_cell!(cell, VoroPlusPlus.Plane((1.0, 0.0, 0.0), 0.3), (0.5, 0.5, 0.5))
+    @test isvalid(cell)
+    @test -99 in neighbors(cell)
+
+    # A destroying cut invalidates the cell; further cuts are no-ops.
+    doomed = VoroPlusPlus.CheckedVoronoiCell(voronoicell_box((-0.4, -0.4, -0.4), (0.4, 0.4, 0.4)), true)
+    @test cut_cell!(doomed, VoroPlusPlus.Plane((1.0, 0.0, 0.0), -10.0), (0.5, 0.5, 0.5)) === doomed
+    @test !isvalid(doomed)
+    @test volume(doomed) == 0.0
+    @test cut_cell!(doomed, VoroPlusPlus.Plane((1.0, 0.0, 0.0), 10.0), (0.5, 0.5, 0.5)) === doomed
+    @test !isvalid(doomed)
+
+    # Cut/consistency check against the tessellation path: cutting a computed cell by a
+    # sphere agrees with the wall-clipped tessellation for the closest cells.
+    rng = MersenneTwister(20261213)
+    bounds = ((0.0, 0.0, 0.0), (1.0, 1.0, 1.0))
+    pos = [SVector(rand(rng), rand(rng), rand(rng)) for _ in 1:64]
+    ref = voronoi_tessellation(pos; bounds=bounds)
+    cut = voronoi_tessellation(pos; bounds=bounds)
+    sphere = VoroPlusPlus.Sphere((0.5, 0.5, 0.5), 0.35)
+    add_wall!(cut, sphere)
+
+    ref_cells = Dict(p => copy(c) for (p, c) in ref)
+    for (p, cell) in cut
+        manual = ref_cells[p]
+        cut_cell!(manual, sphere, p.pos)
+        @test isvalid(manual) == isvalid(cell)
+        @test isapprox(volume(manual), volume(cell); atol=1e-12)
+    end
 end
 
 @testset "Walls: raw container path (developer API)" begin
