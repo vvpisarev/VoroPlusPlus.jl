@@ -1,4 +1,5 @@
 using Documenter
+using StaticArrays  # needed so `@docs` method filters (SVector signatures) evaluate
 using VoroPlusPlus
 
 makedocs(;

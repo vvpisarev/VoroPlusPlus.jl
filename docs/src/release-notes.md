@@ -9,7 +9,7 @@ Voro++ now receives sequential **internal** particle IDs `1..N` in insertion ord
     each other, so duplicate user IDs are supported (they were previously silently
     ambiguous for neighbor-based algorithms).
 
-- New `user_ids(tess)` returns the internal→user ID vector.
+- New exported `id_tags(tess)` returns the internal→user ID vector.
 - `add_point!(tess, id, pos)` keeps its meaning: `id` is a **user** ID. New convenience
   overloads `add_point!(tess, pos)` and `add_point!(tess, pos, r)` default the user ID to
   the next internal ID.
@@ -28,11 +28,27 @@ Voro++ now receives sequential **internal** particle IDs `1..N` in insertion ord
   tessellation's iteration order (`InsertionOrder()` is now honored; before, the C++
   writers always used block order).
 - `nearest_particle` and `compute_ghost_cell!` are now exported.
-- `add_wall!(tess, wall)` now retains the wall object in the tessellation. Voro++ stores
-  only a non-owning `wall*`, so a temporary Julia wall object could previously be
-  garbage-collected and leave a dangling pointer (observed as a segfault in
-  `point_inside`/ghost-cell queries). Raw containers still require the caller to keep the
-  wall alive.
+
+### Pure-Julia wall API
+
+Walls are now pure-Julia shape data. The four built-in shapes
+`VoroPlusPlus.Plane`/`Sphere`/`Cylinder`/`Cone` (subtypes of `VoroPlusPlus.WallShape`)
+replace the old `wall_plane`/`wall_sphere`/`wall_cylinder`/`wall_cone` constructors that
+returned C++ wall objects.
+
+- `add_wall!(tess, shape)` builds a `VoroPlusPlus.Wall` handle (which owns the C++ wall
+  object), assigns a **unique, non-positive wall ID automatically** (starting at `-7`;
+  `-1..-6` are reserved for the container walls), and retains the wall in the
+  tessellation. Voro++ stores only a non-owning `wall*`, so this retention fixes the
+  dangling-pointer segfault that temporary Julia wall objects could previously cause.
+- Wall IDs are never reused, even after `empty!` (which keeps the walls). Read them
+  back with `id_tag(wall)`.
+- `point_inside(pt, shape)` has Julia implementations mirroring the C++ checks, so the
+  Julia shapes and the C++ handles agree on edge cases. `point_inside` on unknown
+  `WallShape` subtypes throws; custom Julia-side walls with full cut support are
+  planned for 0.4.
+- Raw containers are served by the internal `VoroPlusPlus.__add_wall!(con, w)`, which
+  takes C++ wall handles and is developer-facing; the caller keeps the handle alive.
 
 ### Natural-neighbor (Sibson) interpolation
 
@@ -82,19 +98,27 @@ Voro++ now receives sequential **internal** particle IDs `1..N` in insertion ord
   `get_faces!`, `face_neighbors`, `face_neighbor`, `normal`, `area`, and
   `centroid(p::Polygon)` methods. A new `get_face_vertices!(vertices, offsets, vc)`
   overload returns face offsets and concatenated vertex indices separately.
+- Completed the incomplete `__id_tag` rename (internal particle-ID→user-ID
+  translation) in all call sites; the public accessor is `id_tags` (renamed from
+  `user_ids` in tests and docs).
 
 ### Breaking changes
 
 | Before (0.2.x) | After (0.3.0) |
 |---|---|
 | `Particle.id` / iteration IDs were the values passed to Voro++ | same public meaning: **user IDs** (translated from internal IDs) |
-| `neighbors(vc)` returned values usable as user IDs (IDs were unique) | returns **internal indices**; use `neighbors(vc, tess)` or `user_ids(tess)[ids]` |
+| `neighbors(vc)` returned values usable as user IDs (IDs were unique) | returns **internal indices**; use `neighbors(vc, tess)` or `id_tags(tess)[ids]` |
 | `draw_particles` / `draw_particles_pov` used C++ writers with block order | Julia writers with tessellation ordering; IDs are user IDs |
 | duplicate user IDs made neighbor-based algorithms ambiguous | supported: internal IDs are unique |
+| `wall_plane`/`wall_sphere`/`wall_cylinder`/`wall_cone(...[, id])` returned C++ wall objects | `VoroPlusPlus.Plane`/`Sphere`/`Cylinder`/`Cone` shapes; `add_wall!` builds the `Wall` |
+| wall IDs supplied by the user (default `-99`) | auto-assigned, unique, from `-7`; read back via `id_tag(wall)` |
+| `add_wall!(con::AbstractContainer, ...)` public | `add_wall!` for `Tessellation` only; raw containers via `VoroPlusPlus.__add_wall!` (developer API) |
 
 ### Dependencies
 
-- No wrapper/JLL changes.
+- No wrapper/JLL changes in 0.3.0. Version 0.4 will require `voropp_wrapper_jll` 0.4,
+  which exports walls as `shared_ptr<voro::wall>` and supports Julia-side custom wall
+  callbacks (`point_inside`/cut).
 
 
 ## Version 0.2.2

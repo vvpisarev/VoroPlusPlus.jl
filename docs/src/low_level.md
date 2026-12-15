@@ -49,6 +49,13 @@ lag behind until it is rebuilt from that source.
 | `wall_cylinder` | `WallCylinder` | `AbstractWall` |
 | `wall_cone` | `WallCone` | `AbstractWall` |
 
+The four wall rows map the C++ *handle* types. In the high-level API, walls are described
+by pure-Julia shapes (`VoroPlusPlus.Plane`, `VoroPlusPlus.Sphere`, `VoroPlusPlus.Cylinder`,
+and `VoroPlusPlus.Cone`, all `<: VoroPlusPlus.WallShape`); `add_wall!(tess, shape)` builds a
+`VoroPlusPlus.Wall` handle (`<: AbstractWall`) that owns the C++ handle and an auto-assigned
+wall ID. The private factories `VoroPlusPlus.__wall_plane`, `__wall_sphere`, `__wall_cylinder`,
+and `__wall_cone` build a `Wall` directly from parameters and an explicit ID (developer API).
+
 The wrapper also maps several helper structs: `box_bounds` → `CxxBoxBounds`, `pbc` →
 `CxxPBC`, `vec3d` → `CxxVec3D`, `particle_info` → `CxxParticleInfo`, and
 `loop_indices` → `CxxLoopIndices`.
@@ -61,7 +68,7 @@ The wrapper also maps several helper structs: `box_bounds` → `CxxBoxBounds`, `
 | `container_periodic`, `container_periodic_poly` | Core insertion, import, cell computation, ghost cells, drawing, and triclinic bounds. No wall API, `point_inside`, `total_particles`, `draw_domain_*`, or `max_radius`. |
 | Loop classes | All five concrete loop types; iteration primitives, position info, and state save/restore. `setup_intbox` and the individual `x`/`y`/`z`/`pid` accessors are not exported. |
 | `particle_order` | Default constructor only; ordering is populated through the container `put`/`import` overloads. |
-| `wall_plane`, `wall_sphere`, `wall_cylinder`, `wall_cone` | Constructors (with and without wall ID) and `point_inside`. `cut_cell` is not exported directly. |
+| `wall_plane`, `wall_sphere`, `wall_cylinder`, `wall_cone` | Constructors (with and without wall ID) and `point_inside` on the C++ handles; the high-level API uses `VoroPlusPlus.*` shapes with auto-assigned IDs (see the type mapping). `cut_cell` is not exported directly. |
 | `voronoicell_neighbor` | Broad cell API, including geometry, face/vertex data, neighbors, plane cutting, drawing, and diagnostics. `solid_angles`, `minkowski`, `output_custom`, and the `output_*` helpers are not exported. |
 | `pre_container`, `pre_container_poly` | Not exported. |
 | `voronoicell` | Intentionally not exported; `VoronoiCell` is the only cell type. Consequently the fixed-shape helper `voronoicell::init_l_shape()` is unavailable. |
@@ -401,19 +408,27 @@ page for why `voronoicell` is absent.
 
 ## Wall classes
 
-| C++ class | Julia type | Constructor | `point_inside` | `cut_cell` |
-|-----------|------------|-------------|----------------|------------|
-| `wall_plane` | `WallPlane` | `WallPlane(xc, yc, zc, ac[, w_id])` | ✅ `__cxxwrap_point_inside(w, x, y, z)` | ❌ |
-| `wall_sphere` | `WallSphere` | `WallSphere(xc, yc, zc, rc[, w_id])` | ✅ `__cxxwrap_point_inside(w, x, y, z)` | ❌ |
-| `wall_cylinder` | `WallCylinder` | `WallCylinder(xc, yc, zc, xa, ya, za, rc[, w_id])` | ✅ `__cxxwrap_point_inside(w, x, y, z)` | ❌ |
-| `wall_cone` | `WallCone` | `WallCone(xc, yc, zc, xa, ya, za, ang[, w_id])` | ✅ `__cxxwrap_point_inside(w, x, y, z)` | ❌ |
+| C++ class | Julia handle type | Julia shape → `Wall` factory | `point_inside` | `cut_cell` |
+|-----------|-----------------|---------------------------|----------------|------------|
+| `wall_plane` | `WallPlane` | `VoroPlusPlus.Plane` → `__wall_plane((a, b, c), d, id)` | ✅ `__cxxwrap_point_inside(w, x, y, z)` | ❌ |
+| `wall_sphere` | `WallSphere` | `VoroPlusPlus.Sphere` → `__wall_sphere(center, r, id)` | ✅ `__cxxwrap_point_inside(w, x, y, z)` | ❌ |
+| `wall_cylinder` | `WallCylinder` | `VoroPlusPlus.Cylinder` → `__wall_cylinder(origin, axis, r, id)` | ✅ `__cxxwrap_point_inside(w, x, y, z)` | ❌ |
+| `wall_cone` | `WallCone` | `VoroPlusPlus.Cone` → `__wall_cone(apex, axis, angle, id)` | ✅ `__cxxwrap_point_inside(w, x, y, z)` | ❌ |
 
-Both constructor overloads (with and without the wall ID) are registered for all
-four concrete wall types. The abstract `wall` class and `wall_list` are not mapped.
-Walls are attached to a rectangular container with
-`__cxxwrap_add_wall!(con, w)`, and a cell is cut by the installed walls through
-`__cxxwrap_apply_walls!(vc, con, x, y, z)`. The per-wall `cut_cell` overloads are not
-exported directly.
+Both raw constructor overloads (with and without the wall ID) remain registered for all
+four concrete C++ wall types, but the supported way to create walls is the shape types
+plus the private `__wall_*` factories, which return `VoroPlusPlus.Wall` handles. The
+abstract `wall` class and `wall_list` are not mapped.
+`add_wall` is now used at the `Tessellation` level: `add_wall!(tess, shape)` retains the
+`Wall` and installs its handle through `__cxxwrap_add_wall!(con, wall._handle)`; calling
+`__cxxwrap_add_wall!` (or the internal `VoroPlusPlus.__add_wall!`) on a raw container
+remains possible but leaves lifetime management to the caller. A cell is cut by the
+installed walls through `__cxxwrap_apply_walls!(vc, con, x, y, z)`. The per-wall
+`cut_cell` overloads are not exported directly.
+
+```@docs
+VoroPlusPlus.__add_wall!
+```
 
 ## Voro++ classes not exposed
 
