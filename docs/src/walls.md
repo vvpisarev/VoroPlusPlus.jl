@@ -17,8 +17,8 @@ lifetime of the tessellation, as Voro++ stores only a non-owning pointer to each
     particle IDs, so a positive wall ID would be indistinguishable from an internal
     particle ID in `neighbors` and in the natural-neighbor machinery.
 
-    `add_wall!` auto-assigns unique negative IDs for each added wall (starting at `-7`;
-    `-1..-6` are reserved for the six container walls). Those IDs are never reused — even
+    `add_wall!` auto-assigns unique negative IDs for each added wall (`-1..-6` are
+    reserved for the six container walls). Those IDs are never reused — even
     after `empty!`, which keeps the wall storage intact. Read a wall's ID back with
     [`id_tag`](@ref), and the shape with [`VoroPlusPlus.shape`](@ref).
     Negative entries returned by `neighbors` that are not in `-1..-6` are wall faces.
@@ -48,7 +48,7 @@ add_wall!(tess, VoroPlusPlus.Sphere((0.5, 0.5, 0.5), 0.2))
 
 # Wall faces of cells carry the wall's (negative) ID; particles carry positive IDs.
 using VoroPlusPlus: id_tag
-wall_id = id_tag(tess.walls[1])          # -7
+wall_id = id_tag(tess.walls[1])          # negative ID of the sphere wall
 for (_, cell) in tess
     ns = neighbors(cell)                 # internal IDs; wall faces are non-positive
     @assert all(n -> n != 0, ns)

@@ -69,7 +69,7 @@ The wrapper also maps several helper structs: `box_bounds` → `CxxBoxBounds`, `
 | Loop classes | All five concrete loop types; iteration primitives, position info, and state save/restore. `setup_intbox` and the individual `x`/`y`/`z`/`pid` accessors are not exported. |
 | `particle_order` | Default constructor only; ordering is populated through the container `put`/`import` overloads. |
 | `wall_plane`, `wall_sphere`, `wall_cylinder`, `wall_cone` | Constructors (with and without wall ID) and `point_inside` on the C++ handles; the high-level API uses `VoroPlusPlus.*` shapes with auto-assigned IDs (see the type mapping). `cut_cell` is not exported directly. |
-| `voronoicell_neighbor` | Broad cell API, including geometry, face/vertex data, neighbors, plane cutting, drawing, and diagnostics. `solid_angles`, `minkowski`, `output_custom`, and the `output_*` helpers are not exported. |
+| `voronoicell_neighbor` | Broad cell API, including geometry, face/vertex data, neighbors, plane cutting, drawing, and diagnostics. `output_custom` and the `output_*` helpers are not exported. |
 | `pre_container`, `pre_container_poly` | Not exported. |
 | `voronoicell` | Intentionally not exported; `VoronoiCell` is the only cell type. Consequently the fixed-shape helper `voronoicell::init_l_shape()` is unavailable. |
 | Base and internal classes | Not mapped; see the table at the end of this page. |
@@ -324,7 +324,7 @@ page for why `voronoicell` is absent.
 | `draw_pov_mesh` | `void draw_pov_mesh(double x, double y, double z, const char *filename)` | `__cxxwrap_draw_pov_mesh(filename, vc, x, y, z)` | ✅ |
 | `draw_gnuplot` | `void draw_gnuplot(double x, double y, double z, FILE *fp)` | `__cxxwrap_draw_gnuplot(fp, vc, x, y, z)` | ✅ |
 | `draw_gnuplot` | `void draw_gnuplot(double x, double y, double z, const char *filename)` | `__cxxwrap_draw_gnuplot(filename, vc, x, y, z)` | ✅ |
-| all `output_*` | `output_vertex_orders`, `output_vertices` (both overloads), `output_face_areas`, `output_face_orders`, `output_face_freq_table`, `output_face_vertices`, `output_face_perimeters`, `output_normals`, `output_solid_angles`, `output_neighbors`, and both `output_custom` overloads | — | ❌ (use the vector-based accessors where available) |
+| all `output_*` | `output_vertex_orders`, `output_vertices` (both overloads), `output_face_areas`, `output_face_orders`, `output_face_freq_table`, `output_face_vertices`, `output_face_perimeters`, `output_normals`, `output_neighbors`, and both `output_custom` overloads | — | ❌ (use the vector-based accessors where available) |
 | **Geometric properties** | | | |
 | `volume` | `double volume()` | `__cxxwrap_volume(vc)` | ✅ |
 | `max_radius_squared` | `double max_radius_squared()` | `__cxxwrap_max_radius_squared(vc)` | ✅ |
@@ -392,8 +392,7 @@ page for why `voronoicell` is absent.
   `__cxxwrap_face_vertices!`, `__cxxwrap_face_perimeters!`, `__cxxwrap_normals!`,
   and `__cxxwrap_neighbors!`) fill and resize the passed Julia vector; they are the
   replacements for the corresponding unexported `output_*` methods.
-- `solid_angles` and `minkowski` have no vector or tuple wrapper and are the main
-  missing cell methods. `output_custom` is also not exported.
+- `output_custom` (both overloads) has no Julia binding.
 - `ed[i][j]` has no dedicated accessor; use the `int **` pointer returned by
   `__cxxwrap_ed`.
 - `tol` is exported, but `tol_cu` and `big_tol` are not. The vertex/delete-stack
@@ -450,7 +449,6 @@ VoroPlusPlus.__add_wall!
 |-----|----------------|------------|
 | `print_custom` output | all container types | Iterate with a loop, compute the cell, and format the output in Julia. |
 | Loop-filtered `draw_particles`, `draw_particles_pov`, `draw_cells_gnuplot`, `draw_cells_pov` | all container types | Iterate a loop object and call the per-cell drawing functions. |
-| `solid_angles` and `minkowski` | `VoronoiCell` | Compute solid angles or Minkowski measures in Julia from vertices and face data. |
 | `voronoicell::init_l_shape()` | `VoronoiCell` | Intentional exclusion: this fixed L-shape testing helper exists only on the unexported `voronoicell`. |
 | `output_custom` and all `output_*` helpers | `VoronoiCell` | Use the vector-based accessors (`__cxxwrap_vertex_orders!`, `__cxxwrap_vertices!`, `__cxxwrap_face_areas!`, `__cxxwrap_face_orders!`, `__cxxwrap_face_freq_table!`, `__cxxwrap_face_vertices!`, `__cxxwrap_face_perimeters!`, `__cxxwrap_normals!`, `__cxxwrap_neighbors!`). |
 | `pre_container` workflow | all containers | Choose the block grid manually and build a container directly. |

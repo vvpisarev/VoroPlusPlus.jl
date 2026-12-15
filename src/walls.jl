@@ -320,8 +320,8 @@ shape(w::Wall) = w._shape
 Add a wall for `shape` to the tessellation `tess`.
 
 A [`VoroPlusPlus.Wall`](@ref) handle is built from the shape, assigned an auto-generated,
-    unique, non-positive wall ID (starting at `-7`; `-1..-6` are reserved for the six
-    container walls), and retained in `tess` so that the C++ container's non-owning
+    unique, non-positive wall ID (the six container walls reserve `-1..-6`), and retained
+    in `tess` so that the C++ container's non-owning
     `wall*` cannot dangle (Voro++ does not copy the wall). Read the ID back with
     [`id_tag`](@ref) and the shape with [`VoroPlusPlus.shape`](@ref). IDs are never
     reused, even after `empty!`.

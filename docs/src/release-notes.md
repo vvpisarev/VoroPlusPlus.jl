@@ -37,8 +37,8 @@ replace the old `wall_plane`/`wall_sphere`/`wall_cylinder`/`wall_cone` construct
 returned C++ wall objects.
 
 - `add_wall!(tess, shape)` builds a `VoroPlusPlus.Wall` handle (which owns the C++ wall
-  object), assigns a **unique, non-positive wall ID automatically** (starting at `-7`;
-  `-1..-6` are reserved for the container walls), and retains the wall in the
+  object), assigns a **unique, non-positive wall ID automatically** (the container
+  walls reserve `-1..-6`), and retains the wall in the
   tessellation. Voro++ stores only a non-owning `wall*`, so this retention fixes the
   dangling-pointer segfault that temporary Julia wall objects could previously cause.
 - Wall IDs are never reused, even after `empty!` (which keeps the walls). Read them
@@ -116,7 +116,7 @@ returned C++ wall objects.
 | `draw_particles` / `draw_particles_pov` used C++ writers with block order | Julia writers with tessellation ordering; IDs are user IDs |
 | duplicate user IDs made neighbor-based algorithms ambiguous | supported: internal IDs are unique |
 | `wall_plane`/`wall_sphere`/`wall_cylinder`/`wall_cone(...[, id])` returned C++ wall objects | `VoroPlusPlus.Plane`/`Sphere`/`Cylinder`/`Cone` shapes; `add_wall!` builds the `Wall` |
-| wall IDs supplied by the user (default `-99`) | auto-assigned, unique, from `-7`; read back via `id_tag(wall)` |
+| wall IDs supplied by the user (default `-99`) | auto-assigned, unique, negative; read back via `id_tag(wall)` |
 | `add_wall!(con::AbstractContainer, ...)` public | `add_wall!` for `Tessellation` only; raw containers via `VoroPlusPlus.__add_wall!` (developer API) |
 
 ### Dependencies
