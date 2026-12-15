@@ -130,7 +130,7 @@ module VoroPlusPlus
         include("subset.jl")
         include("walls.jl")
         include("interpolation.jl")
-        include("parallel/tessellation.jl")
+        include("parallel/Parallel.jl")
 
         function __init__()
             @initcxx

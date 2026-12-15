@@ -99,6 +99,11 @@ unified form `Wall(shape::WallShape, id)` replaces the old
 
 ### Other changes
 
+- Multithreaded domain decomposition moved into the `VoroPlusPlus.Parallel` module:
+  `parallel_voronoi_tessellation` is now `Parallel.voronoi_tessellation`, and
+  `ParallelTessellation` is now `Parallel.Tessellation` (the parallel type no longer
+  collides with the exported sequential `Tessellation`). The `foreach`, `map!`,
+  `mapreduce` and `sum` methods dispatch on `Parallel.Tessellation`.
 - `get_face_vertices!` and `face_vertices` now use 1-based vertex indices, matching
   `vertex_positions`; previously they returned 0-based indices. The `StdVector`
   overload of `get_face_vertices!` was removed (the generic path handles
@@ -123,6 +128,7 @@ unified form `Wall(shape::WallShape, id)` replaces the old
 | `wall_plane`/`wall_sphere`/`wall_cylinder`/`wall_cone(...[, id])` returned C++ wall objects | `VoroPlusPlus.Plane`/`Sphere`/`Cylinder`/`Cone` shapes; `add_wall!` builds the `Wall` |
 | wall IDs supplied by the user (default `-99`) | auto-assigned, unique, negative; read back via `id_tag(wall)` |
 | `add_wall!(con::AbstractContainer, ...)` public | `add_wall!` for `Tessellation` only; raw containers via `VoroPlusPlus.__add_wall!` (developer API) |
+| `parallel_voronoi_tessellation(pos; ...)` / `ParallelTessellation` | `VoroPlusPlus.Parallel.voronoi_tessellation(pos; ...)` / `VoroPlusPlus.Parallel.Tessellation` |
 
 ### Dependencies
 

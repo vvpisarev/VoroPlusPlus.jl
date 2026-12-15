@@ -24,7 +24,7 @@ struct ExtendedContainer{T<:Union{Container,ContainerPoly}}
 end
 
 # Voronoi Tessellation
-struct ParallelTessellation{T<:ExtendedContainer} <: AbstractTessellation{T}
+struct Tessellation{T<:ExtendedContainer} <: AbstractTessellation{T}
     # minimum and maximum dimensions for each coordinate
     x_min::Float64
     x_max::Float64
@@ -177,7 +177,7 @@ function __extend_ghosts!(coord, id, dim, pbc, origin, rneigh, boxdim)
 end
 
 """
-    parallel_voronoi_tessellation(pos; bounds, periodic=(false, false, false), ntasks)
+    voronoi_tessellation(pos; bounds, periodic=(false, false, false), ntasks)
 
 Allocate space for a container of Voronoi cells and add coordinates stored in `pos`.
 # Arguments
@@ -187,7 +187,7 @@ Allocate space for a container of Voronoi cells and add coordinates stored in `p
 * `periodic::NTuple{3,Bool}`: periodicity in each axis. Default: `(false, false, false)`
 * `ntasks`: number of tasks for parallel computation.
 """
-function parallel_voronoi_tessellation(
+function voronoi_tessellation(
     pos::AbstractVector
     ;
     bounds,
@@ -223,7 +223,7 @@ function parallel_voronoi_tessellation(
         x_min, x_max, y_min, y_max, z_min, z_max, periodic, d_skin, npts, Int32(ntasks)
     )
 
-    tessellation = ParallelTessellation(
+    tessellation = Tessellation(
         x_min, x_max, y_min, y_max, z_min, z_max,
         containers,
         d_skin,
@@ -238,6 +238,11 @@ function parallel_voronoi_tessellation(
     #vector of vectors(number of task)
     workload = [Int32[] for _ in CartesianIndices(containers)]
     trunc_pos, id = __prepare_coords(pos, bounds, periodic, d_skin)
+    # A particle can interact with subcontainers several block widths away when
+    # the skin thickness exceeds the subdomain size.
+    ndx = ceil(Int, d_skin / dx)
+    ndy = ceil(Int, d_skin / dy)
+    ndz = ceil(Int, d_skin / dz)
     for ind in eachindex(trunc_pos)
         x, y, z = trunc_pos[ind]
         (ix::Int, xoff), (iy::Int, yoff), (iz::Int, zoff) =
@@ -245,17 +250,17 @@ function parallel_voronoi_tessellation(
         ix += one(ix)
         iy += one(iy)
         iz += one(iz)
-        for dix in -1:1
+        for dix in -ndx:ndx
             jx = ix + dix
             jx in axes(containers, 1) || continue
             xoffj = xoff - dix * dx
             -d_skin < xoffj <= dx + d_skin || continue
-            for diy in -1:1
+            for diy in -ndy:ndy
                 jy = iy + diy
                 jy in axes(containers, 2) || continue
                 yoffj = yoff - diy * dy
                 -d_skin < yoffj <= dy + d_skin || continue
-                for diz in -1:1
+                for diz in -ndz:ndz
                     jz = iz + diz
                     jz in axes(containers, 3) || continue
                     zoffj = zoff - diz * dz
@@ -293,7 +298,7 @@ function parallel_voronoi_tessellation(
 end
 
 ############################################################
-function Base.foreach(fn, vt::ParallelTessellation)
+function Base.foreach(fn, vt::Tessellation)
     @sync for con_id in eachindex(vt.domain)
         @spawn let
             cell = VoronoiCell()
@@ -314,14 +319,14 @@ function Base.foreach(fn, vt::ParallelTessellation)
 end
 
 """
-    mapreduce(fn, op, vt::ParallelTessellation; init)
+    mapreduce(fn, op, vt::Tessellation; init)
 
 Apply function `fn` to each Voronoi cell in `vt`, and then reduce the result using the
     binary function `op`. `op` is assumed to be commutative and transitive, and the order of
     application of `fn` must not have effect on the result. `init` must be neutral element
     for `op` and has to be provided as it defines the type of output.
 """
-function Base.mapreduce(fn, op, vt::ParallelTessellation; init)
+function Base.mapreduce(fn, op, vt::Tessellation; init)
     locals = Channel{typeof(init)}(length(vt.domain))
     @sync for con_id in LinearIndices(vt.domain)
         @spawn let
@@ -350,7 +355,7 @@ function Base.mapreduce(fn, op, vt::ParallelTessellation; init)
     return val
 end
 
-function Base.map!(fn, dest, vt::ParallelTessellation)
+function Base.map!(fn, dest, vt::Tessellation)
     @sync for con_id in LinearIndices(vt.domain)
         @spawn let
             cell = VoronoiCell()
@@ -374,13 +379,13 @@ function Base.map!(fn, dest, vt::ParallelTessellation)
 end
 
 """
-    sum(fn, vt::ParallelTessellation; init)
+    sum(fn, vt::Tessellation; init)
 
 Sum the results of calling function `fn` on each cell in `vt`. The order of application of
     `fn` must not have effect on the result. `init` must be zero and has to be provided as
     it defines the type of output.
 """
-function Base.sum(fn, vt::ParallelTessellation; init)
+function Base.sum(fn, vt::Tessellation; init)
     locals = Channel{typeof(init)}(length(vt.domain))
     @sync for con_id in LinearIndices(vt.domain)
         @spawn let
@@ -409,7 +414,7 @@ function Base.sum(fn, vt::ParallelTessellation; init)
     return val
 end
 
-function voronoi_volume(vt::ParallelTessellation)
+function voronoi_volume(vt::Tessellation)
     return sum(vt; init=0.0) do (part, cell)
         volume(cell)
     end
