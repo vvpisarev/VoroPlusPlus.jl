@@ -298,6 +298,140 @@ function voronoi_tessellation(
 end
 
 ############################################################
+function __domain_iterator(domain)
+    (; con, x_min, x_max, y_min, y_max, z_min, z_max) = domain
+    itor = ContainerSubsetIterator(con)
+    __cxxwrap_setup_box!(
+        itor,
+        nextfloat(x_min), x_max,
+        nextfloat(y_min), y_max,
+        nextfloat(z_min), z_max,
+        true,
+    )
+    return con, itor
+end
+
+function __next_domain(vt::Tessellation, domain_id::Int)
+    while domain_id <= length(vt.domain)
+        con, itor = __domain_iterator(vt.domain[domain_id])
+        if Bool(__cxxwrap_start!(itor))
+            cell = CheckedVoronoiCell(con, itor)
+            particle = Particle(con, __cxxwrap_particle_info(itor))
+            hasnext = Bool(__cxxwrap_inc!(itor))
+            return (particle => cell), (domain_id, itor, cell, hasnext)
+        end
+        domain_id += 1
+    end
+    return nothing
+end
+
+function Base.iterate(vt::Tessellation)
+    return __next_domain(vt, 1)
+end
+
+function Base.iterate(vt::Tessellation, (domain_id, itor, cell, hasnext))
+    if hasnext
+        (; con) = vt.domain[domain_id]
+        compute_cell!(cell, con, itor)
+        particle = Particle(con, __cxxwrap_particle_info(itor))
+        hasnext = Bool(__cxxwrap_inc!(itor))
+        return (particle => cell), (domain_id, itor, cell, hasnext)
+    end
+    return __next_domain(vt, domain_id + 1)
+end
+
+Base.eltype(::Type{<:Tessellation}) = Pair{Particle{Nothing}, CheckedVoronoiCell}
+
+Base.IteratorSize(::Type{<:Tessellation}) = Base.SizeUnknown()
+
+particle_type(::Type{<:Tessellation}) = Particle{Nothing}
+
+"""
+    eachcell(vt::Parallel.Tessellation)
+
+Return an iterable producing only the (reused) `CheckedVoronoiCell`s of particles owned
+    by the subdomains, iterated sequentially in domain order.
+"""
+function eachcell(vt::Tessellation)
+    return EachCell(vt)
+end
+
+"""
+    eachparticle(vt::Parallel.Tessellation)
+
+Return an iterable producing only the `Particle` data of particles owned by the subdomains,
+    iterated sequentially in domain order.
+"""
+function eachparticle(vt::Tessellation)
+    return EachParticle(vt)
+end
+
+function __next_cell_domain(vt::Tessellation, domain_id::Int)
+    while domain_id <= length(vt.domain)
+        con, itor = __domain_iterator(vt.domain[domain_id])
+        if Bool(__cxxwrap_start!(itor))
+            cell = CheckedVoronoiCell(con, itor)
+            hasnext = Bool(__cxxwrap_inc!(itor))
+            return cell, (domain_id, itor, cell, hasnext)
+        end
+        domain_id += 1
+    end
+    return nothing
+end
+
+function Base.iterate(itr::EachCell{<:Tessellation})
+    return __next_cell_domain(itr.con, 1)
+end
+
+function Base.iterate(
+    itr::EachCell{<:Tessellation}, (domain_id, itor, cell, hasnext)
+)
+    if hasnext
+        (; con) = itr.con.domain[domain_id]
+        compute_cell!(cell, con, itor)
+        hasnext = Bool(__cxxwrap_inc!(itor))
+        return cell, (domain_id, itor, cell, hasnext)
+    end
+    return __next_cell_domain(itr.con, domain_id + 1)
+end
+
+function Base.isdone(itr::EachCell{<:Tessellation}, (domain_id, itor, cell, hasnext))
+    return !hasnext && domain_id >= length(itr.con.domain)
+end
+
+function __next_particle_domain(vt::Tessellation, domain_id::Int)
+    while domain_id <= length(vt.domain)
+        con, itor = __domain_iterator(vt.domain[domain_id])
+        if Bool(__cxxwrap_start!(itor))
+            particle = Particle(con, __cxxwrap_particle_info(itor))
+            hasnext = Bool(__cxxwrap_inc!(itor))
+            return particle, (domain_id, itor, hasnext)
+        end
+        domain_id += 1
+    end
+    return nothing
+end
+
+function Base.iterate(itr::EachParticle{<:Tessellation})
+    return __next_particle_domain(itr.con, 1)
+end
+
+function Base.iterate(itr::EachParticle{<:Tessellation}, (domain_id, itor, hasnext))
+    if hasnext
+        (; con) = itr.con.domain[domain_id]
+        particle = Particle(con, __cxxwrap_particle_info(itor))
+        hasnext = Bool(__cxxwrap_inc!(itor))
+        return particle, (domain_id, itor, hasnext)
+    end
+    return __next_particle_domain(itr.con, domain_id + 1)
+end
+
+function Base.isdone(
+    itr::EachParticle{<:Tessellation}, (domain_id, itor, hasnext)
+)
+    return !hasnext && domain_id >= length(itr.con.domain)
+end
+
 function Base.foreach(fn, vt::Tessellation)
     @sync for con_id in eachindex(vt.domain)
         @spawn let

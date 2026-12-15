@@ -51,6 +51,25 @@ end
         map!(((part, cell),) -> volume(cell), vols, tess)
         @test all(>(0), vols)
         @test isapprox(sum(vols), 1.0; atol=1e-8)
+
+        pair_ids = [Int(part.id) for (part, cell) in tess]
+        @test sort(pair_ids) == collect(1:length(pos))
+        @test isapprox(
+            sum(volume(cell) for (part, cell) in tess), 1.0; atol=1e-8
+        )
+        @test all(((part, cell),) -> isvalid(cell), tess)
+
+        parts = eachparticle(tess)
+        @test parts isa VoroPlusPlus.EachParticle{typeof(tess)}
+        @test eltype(parts) == VoroPlusPlus.Particle{Nothing}
+        @test sort([Int(p.id) for p in parts]) == collect(1:length(pos))
+        @test all(p -> p.pos == SVector(pos[Int(p.id)]...), parts)
+
+        cells = eachcell(tess)
+        @test cells isa VoroPlusPlus.EachCell{typeof(tess)}
+        @test eltype(cells) == VoroPlusPlus.CheckedVoronoiCell
+        @test all(isvalid, cells)
+        @test isapprox(sum(volume(c) for c in cells), 1.0; atol=1e-8)
     end
 end
 
@@ -75,4 +94,7 @@ end
         return nothing
     end
     @test count[] == length(pos)
+    @test sort([Int(part.id) for (part, cell) in tess]) == collect(1:length(pos))
+    @test sort([Int(p.id) for p in eachparticle(tess)]) == collect(1:length(pos))
+    @test isapprox(sum(volume(c) for c in eachcell(tess)), 1.0; atol=1e-8)
 end
