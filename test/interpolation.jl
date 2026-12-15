@@ -14,6 +14,20 @@ function __internal_of(uids, uid)
     return findfirst(==(uid), uids)
 end
 
+"""
+    __allocated_interpolate(ip, values, xq) -> bytes
+
+`@allocated` measures the expression in the scope where the macro is expanded. At
+`@testset` (global) scope Julia < 1.12 cannot type the globals `ip`, `values`, `xq`, so
+the harness wrapper's dynamically dispatched call itself allocates ~16 bytes of artifact
+on Julia 1.10 (and `Chairmarks.@be` has the same behavior). Routing the call through
+this helper gives it typed function arguments, so only the allocations of `interpolate`
+itself are measured (verified 0 on Julia 1.10 and 1.13).
+"""
+function __allocated_interpolate(ip, values, xq)
+    return @allocated interpolate(ip, values, xq)
+end
+
 @testset "Sibson: constant field, partition of unity and IDs" begin
     rng, bounds, pos, uids, tess = __sibson_test_setup()
     n = length(pos)
@@ -327,18 +341,18 @@ end
     # Warm up compilation and buffer growth.
     interpolate(ip, values, xq)
     interpolate(ip, dvalues, xq)
-    @test (@allocated interpolate(ip, values, xq)) == 0
-    @test (@allocated interpolate(ip, dvalues, xq)) == 0
+    @test __allocated_interpolate(ip, values, xq) == 0
+    @test __allocated_interpolate(ip, dvalues, xq) == 0
 
     # Vector queries are converted without allocating either.
     qv = [0.4, 0.5, 0.6]
     interpolate(ip, values, qv)
-    @test (@allocated interpolate(ip, values, qv)) == 0
+    @test __allocated_interpolate(ip, values, qv) == 0
 
     # The coincident-query fallback also reuses the buffers.
     p = first(eachparticle(tess))
     interpolate(ip, values, p.pos)
-    @test (@allocated interpolate(ip, values, p.pos)) == 0
+    @test __allocated_interpolate(ip, values, p.pos) == 0
 
     # `sibson_weights` builds independent arrays, so returned values stay valid.
     ids1, w1 = sibson_weights(ip, xq)
@@ -443,7 +457,7 @@ end
     # The non-scalar path remains allocation-free and type-stable after warm-up.
     xq = SVector(0.4, 0.5, 0.6)
     interpolate(ip, values, xq)
-    @test (@allocated interpolate(ip, values, xq)) == 0
+    @test __allocated_interpolate(ip, values, xq) == 0
     @test @inferred(interpolate(ip, values, xq)) isa SVector{3,Float64}
     @test @inferred(interpolate(ip, dvalues, xq)) isa SVector{3,Float64}
     @test @inferred(interpolate(ip, collect(1:n), xq)) isa Float64
