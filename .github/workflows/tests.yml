@@ -1,0 +1,41 @@
+name: Tests
+
+on:
+  push:
+    branches:
+      - "**"
+    tags:
+      - "*"
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Julia ${{ matrix.julia-version }} / threads ${{ matrix.threads }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        julia-version:
+          - "1.10"
+          - "1.13"
+        threads:
+          - 1
+          - 4
+    env:
+      JULIA_NUM_THREADS: ${{ matrix.threads }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: ${{ matrix.julia-version }}
+          arch: x64
+      - name: Run tests
+        run: |
+          julia --project=. -e '
+            using Pkg
+            pkg"registry add https://gitlab.com/pisarevvv/samma-registry.git"
+            pkg"registry add General"
+            Pkg.instantiate()
+            Pkg.test()
+          '
