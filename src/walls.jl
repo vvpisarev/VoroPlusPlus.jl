@@ -132,9 +132,10 @@ const CxxWallShape = Union{Plane, Sphere, Cylinder, Cone}
 Return a wall of given shape with a given ID.
 
 !!! note "Wall IDs"
-    Wall IDs must be non-positive. Cell face records use the same integer space as
-    particle IDs, so a positive wall ID would be indistinguishable from an internal
-    particle ID in `neighbors` and in the natural-neighbor machinery.
+    Wall IDs must be negative. Cell face records use the same integer space as particle
+    IDs, so a positive wall ID would be indistinguishable from an internal particle ID in
+    `neighbors` and in the natural-neighbor machinery, and zero is reserved for uncut
+    faces created on cell construction or shape reset.
 
 !!! note "Developer API primarily"
     This constructor is mainly used within [`add_wall!`](@ref). The users are
@@ -335,8 +336,8 @@ shape(w::Wall) = w._shape
 Add a wall for `shape` to the tessellation `tess`.
 
 A [`VoroPlusPlus.Wall`](@ref) handle is built from the shape, assigned an auto-generated,
-    unique, non-positive wall ID (the six container walls reserve `-1..-6`), and retained
-    in `tess` so that the C++ container's non-owning
+    unique negative wall ID (`-1..-6` are reserved for the six container-boundary
+    faces), and retained in `tess` so that the C++ container's non-owning
     `wall*` cannot dangle (Voro++ does not copy the wall). Read the ID back with
     [`id_tag`](@ref) and the shape with [`VoroPlusPlus.shape`](@ref). IDs are never
     reused, even after `empty!`.

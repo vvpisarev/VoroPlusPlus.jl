@@ -209,10 +209,11 @@ The radical plane between a neighbor of radius `r_i` and the query is cut at
 
 * The ghost cell is clipped by the container boundary and by walls, and the stolen
   volumes still partition it, so the weights remain normalized.
-* Faces on the container boundary and wall faces (non-positive internal IDs: the six
-  initial box faces are `-1..-6`, walls use their wall ID) are never returned as natural
-  neighbors. Wall IDs therefore must be non-positive (the Voro++ default is `-99`); a
-  positive wall ID would collide with the internal particle ID space.
+* Non-particle faces are never returned as natural neighbors: negative internal IDs
+  denote wall faces (container-boundary faces use the reserved IDs `-1..-6`) and zero
+  denotes an uncut face created on cell construction or shape reset. `add_wall!` assigns
+  each added wall a unique negative ID automatically; a positive wall ID would collide
+  with the internal particle ID space.
 * A query outside a non-periodic container returns empty vectors for `sibson_weights`
   and zero of the promoted accumulator type for `interpolate`.
 * Interpolation on an empty tessellation, or with an empty `values` dictionary, throws

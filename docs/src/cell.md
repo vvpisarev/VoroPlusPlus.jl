@@ -134,15 +134,16 @@ get_face_orders!
 ### Neighbors
 
 `neighbors(vc)`, `get_neighbors!(v, vc)` and `append_neighbors!(v, vc)` return the
-    **internal** particle indices stored in the cell: `1..N` for real particle faces and
-    non-positive values for container-boundary or wall faces (the six initial box faces
-    are `-1..-6`; walls use their wall ID, default `-99`). This is the only information a
-    Voro++ cell retains; it does not know which container it belongs to.
+    **internal** particle indices stored in the cell: positive values are particle faces,
+    negative values are wall faces (container-boundary faces use the reserved IDs
+    `-1..-6`), and zero denotes an uncut face created on cell construction or shape reset.
+    This is the only information a Voro++ cell retains; it does not know which container
+    it belongs to.
 
 To work with user IDs, use the tessellation-aware overloads, which translate particle
-    faces through [`id_tags`](@ref) and pass boundary/wall IDs through unchanged, so the
-    result keeps one entry per face and stays aligned with `face_orders`, `normals` and
-    `get_face_areas!`:
+    faces through [`id_tags`](@ref) and pass wall and uncut-face IDs through unchanged, so
+    the result keeps one entry per face and stays aligned with `face_orders`, `normals`
+    and `get_face_areas!`:
 
 ```julia
 neighbors(cell, tess)               # user IDs

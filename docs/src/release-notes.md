@@ -13,17 +13,18 @@ C++ side now receives sequential **internal** particle IDs `1..N` in insertion o
 - `add_point!(tess, id, pos)` keeps its meaning: `id` is a **user** ID. New convenience
   overloads `add_point!(tess, pos)` and `add_point!(tess, pos, r)` default the user ID to
   the next internal ID.
-- `empty!` clears `user_ids` in place, so `Subset`s and caches which alias it stay valid.
+- `empty!` clears the user-ID mapping returned by `id_tags` in place, so `Subset`s and caches which alias it stay valid.
 - `Particle.id`, container iteration, `eachparticle`, `Subset` iteration,
   `nearest_particle`, `draw_particles`, `draw_particles_pov` and `draw_gnuplot` report
   **user IDs**, exactly as in v0.2.
 - `neighbors(cell)`, `get_neighbors!(buf, cell)`, `append_neighbors!(buf, cell)` and
-  `face_neighbors(cell)` report **internal indices** (positive = particle face, negative =
-  container boundary or wall). A Voro++ cell has no container reference, so these cannot
-  be translated in place. New tessellation-aware overloads `neighbors(cell, tess)`,
-  `get_neighbors!(buf, cell, tess)` and `append_neighbors!(buf, cell, tess)` get user IDs
-  for faces shared with other particles and unchanged IDs for faces cut by walls or
-  container boundaries.
+  `face_neighbors(cell)` report **internal indices**: positive values denote particle
+  faces, negative values denote wall faces (container-boundary faces use the reserved IDs
+  `-1..-6`), and zero denotes an uncut face created on cell construction or shape reset.
+  A Voro++ cell has no container reference, so these cannot be translated in place. New
+  tessellation-aware overloads `neighbors(cell, tess)`, `get_neighbors!(buf, cell, tess)`
+  and `append_neighbors!(buf, cell, tess)` get user IDs for particle faces and pass
+  wall/uncut IDs through unchanged.
 - `draw_particles` and `draw_particles_pov` are now implemented in Julia so their IDs are
   user IDs; the text/POV layout is unchanged. Their particle order follows the
   tessellation's iteration order (`InsertionOrder()` is now honored; before, the C++
@@ -42,8 +43,8 @@ unified form `Wall(shape::WallShape, id)` replaces the old
 `wall_plane`/`wall_sphere`/`wall_cylinder`/`wall_cone`.
 
 - `add_wall!(tess, shape)` builds a `VoroPlusPlus.Wall` handle (which owns the C++ wall
-  object), assigns a **unique, negative wall ID automatically** (the container
-  walls reserve `-1..-6`), and retains the wall in the
+  object), assigns a **unique, negative wall ID automatically** (`-1..-6` are reserved for
+  container-boundary faces), and retains the wall in the
   tessellation. Voro++ stores only a non-owning `wall*`, so this retention fixes the
   dangling-pointer segfault that temporary Julia wall objects could previously cause.
 - Wall IDs are never reused, even after `empty!` (which keeps the walls). Read them

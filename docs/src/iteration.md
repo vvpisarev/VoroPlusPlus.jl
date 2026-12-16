@@ -13,15 +13,15 @@ Iteration over a `Container` gives pairs `particle => cell` where `particle` is 
 Cell face records are the one exception. A `Voro++` cell stores only the plane ID it was
     given at the cut, not a container reference, so the direct cell API
     (`neighbors`, `get_neighbors!`, `append_neighbors!`, `face_neighbors`) reports
-    **internal indices**: positive values are real particle faces, non-positive values are
-    container-boundary or wall faces (the six initial box faces are `-1..-6`; walls use
-    their wall ID, default `-99`). Translate them explicitly, or use the
-    tessellation-aware overloads:
+    **internal indices**: positive values are particle faces, negative values are wall
+    faces (including container-boundary faces, which use the reserved IDs `-1..-6`), and
+    zero denotes an uncut face created on cell construction or shape reset. Translate
+    positive values explicitly, or use the tessellation-aware overloads:
 
 ```julia
 for (particle, cell) in tess
     internal = neighbors(cell)                       # internal indices
-    uids = neighbors(cell, tess)                     # user IDs; boundary/wall IDs pass through
+    uids = neighbors(cell, tess)                     # user IDs; wall/uncut entries pass through
     manual = [i > 0 ? id_tags(tess)[i] : i for i in internal]
     @assert uids == manual
 end

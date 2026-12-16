@@ -336,7 +336,7 @@ function __sibson_interpolate_value(
     empty!(ip.seen)
     total = 0.0
     for j in ip.ne
-        j > 0 || continue              # boundary/wall faces are non-positive
+        j > 0 || continue              # wall/uncut faces are non-positive
         j in ip.seen && continue
         push!(ip.seen, j)
         (1 <= Int(j) <= idx.n) || continue
@@ -402,7 +402,7 @@ function __sibson_weights_loop!(
     total = 0.0
     k = 0
     for j in ip.ne
-        j > 0 || continue              # boundary/wall faces are non-positive
+        j > 0 || continue              # wall/uncut faces are non-positive
         j in ip.seen && continue
         push!(ip.seen, j)
         (1 <= Int(j) <= idx.n) || continue
@@ -643,7 +643,7 @@ function __interpolate_into_prepared!(
     empty!(ip.seen)
     total = 0.0
     for j in ip.ne
-        j > 0 || continue              # boundary/wall faces are non-positive
+        j > 0 || continue              # wall/uncut faces are non-positive
         j in ip.seen && continue
         push!(ip.seen, j)
         (1 <= Int(j) <= idx.n) || continue

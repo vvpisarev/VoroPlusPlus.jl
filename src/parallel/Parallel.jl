@@ -1,14 +1,3 @@
-"""
-    Parallel
-
-Multithreaded domain-decomposition interface. Split a tessellation into subdomains and
-    evaluate cells in parallel.
-
-Create one with [`Parallel.voronoi_tessellation`](@ref) and query it with `foreach`,
-    `map!`, `mapreduce` or `sum`, or iterate over it to obtain `particle => cell` pairs
-    sequentially. The `eachparticle`/`eachcell` wrappers are sequentially iterable but
-    also support these parallel operations.
-"""
 module Parallel
 
 using Base: OneTo

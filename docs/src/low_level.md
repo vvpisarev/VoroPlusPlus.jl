@@ -125,9 +125,9 @@ adds a radius to every particle and exposes the real `max_radius` member.
 !!! note "Raw IDs are internal IDs"
     The raw `__cxxwrap_put!` and loop bindings operate on the IDs Voro++ actually stores.
     In a [`Tessellation`](@ref) these are the sequential **internal** IDs `1..N`; the
-    user-provided IDs live in `Tessellation.user_ids`. Prefer [`add_point!`](@ref) and the
-    high-level iteration API, which translate for you. Raw `put` calls bypass the
-    user-ID bookkeeping and the `ParticleIndex` invalidation.
+    user-provided IDs are stored separately and returned by [`id_tags`](@ref). Prefer
+    [`add_point!`](@ref) and the high-level iteration API, which translate for you. Raw
+    `put` calls bypass the user-ID bookkeeping and the `ParticleIndex` invalidation.
 
 ### Not exported for `container` and `container_poly`
 
