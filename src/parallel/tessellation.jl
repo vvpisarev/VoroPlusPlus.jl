@@ -539,29 +539,33 @@ end
 
 ############################################################
 # Parallel evaluation
-function __map_subdomains(fn, s::Subdomains)
+function __map_subdomains!(fn, dest::Vector, s::Subdomains)
     tasks = Vector{Task}(undef, length(s.domain))
     for (i, sub) in enumerate(s.domain)
-        tasks[i] = @spawn let sub = sub
-            fn(sub)
-        end
+        tasks[i] = @spawn fn(sub) # `sub` is local and not re-assigned; closure-safe
     end
-    return map(fetch, tasks)
+    return map!(fetch, dest, tasks)
+end
+
+function __subdomain_reduce(sub_iter, fn, op, init, sub)
+    return mapfoldl(fn, op, sub_iter(sub); init)
 end
 
 function __parallel_reduce(sub_iter, fn, op, s::Subdomains, init)
-    values = __map_subdomains(s) do sub
-        val = init
-        for item in sub_iter(sub)
-            val = op(val, fn(item))
-        end
-        return val
+    T = Base.promote_op(
+        __subdomain_reduce,
+        typeof(sub_iter),
+        typeof(fn),
+        typeof(op),
+        typeof(init),
+        eltype(s.domain),
+    )
+    R = T === Union{} ? Any : T
+    values = Vector{R}(undef, length(s.domain))
+    __map_subdomains!(values, s) do sub
+        mapfoldl(fn, op, sub_iter(sub); init)
     end
-    val = init
-    for localval in values
-        val = op(val, localval)
-    end
-    return val
+    return foldl(op, values; init)
 end
 
 function Base.foreach(fn, vt::Tessellation)

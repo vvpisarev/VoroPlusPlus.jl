@@ -104,6 +104,40 @@ end
     end
 end
 
+@testset "Parallel reductions do not share task-local accumulators" begin
+    bounds = ((0.0, 0.0, 0.0), (1.0, 1.0, 1.0))
+    rng = MersenneTwister(20261221)
+    pos = [(rand(rng), rand(rng), rand(rng)) for _ in 1:128]
+    tess = VoroPlusPlus.Parallel.voronoi_tessellation(
+        pos; bounds=bounds, ntasks=4
+    )
+
+    # `__parallel_reduce` previously reused the outer `val` binding inside its
+    # `do` block, boxing the accumulator and sharing it across tasks.
+    for _ in 1:10
+        @test sum(tess; init=0.0) do (part, cell)
+            volume(cell)
+        end ≈ 1.0 atol=1e-8
+        @test mapreduce(((part, cell),) -> volume(cell), +, tess; init=0.0) ≈ 1.0 atol=1e-8
+        @test sum(_ -> 1, eachcell(tess); init=0) == length(pos)
+        @test mapreduce(_ -> 1, +, eachparticle(tess); init=0) == length(pos)
+    end
+
+    # `init` does not necessarily have the same type as the reduced values.
+    @test sum(volume, eachcell(tess); init=0) ≈ 1.0 atol=1e-8
+    @test mapreduce(volume, +, eachcell(tess); init=0) ≈ 1.0 atol=1e-8
+
+    # Empty example: all subdomains are empty and the result is `init`.
+    empty_tess = VoroPlusPlus.Parallel.voronoi_tessellation(
+        [(SVector(-1.0, -1.0, -1.0))];
+        bounds=bounds,
+        periodic=(false, false, false),
+        ntasks=4,
+    )
+    @test sum(_ -> 1.0, eachcell(empty_tess); init=0.0) == 0.0
+    @test mapreduce(_ -> 1, +, eachparticle(empty_tess); init=0) == 0
+end
+
 @testset "Parallel tessellation: periodic" begin
     bounds = ((0.0, 0.0, 0.0), (1.0, 1.0, 1.0))
     rng = MersenneTwister(20261216)
