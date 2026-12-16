@@ -32,10 +32,3 @@ include("interpolation.jl")
 include("parallel.jl")
 include("parallel_interpolation.jl")
 include("drawing.jl")
-#include("custom.jl")
-#include("degenerate.jl")
-#include("extra.jl")
-
-# Need to check
-#include("interface.jl")
-#include("no_release.jl")
