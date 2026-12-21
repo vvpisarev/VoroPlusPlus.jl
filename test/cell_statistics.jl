@@ -75,4 +75,23 @@ end
     @test isapprox(face_areas(vc), [3.5, 2, 4, 4, 2, 2.82843, 3.5]; atol=1e-5)
 
     @test isapprox(centroid(vc), [-2/21, -2/21, 0])
+
+    # .known_issues #16 regression: a manually cut face must be oriented outward
+    # even when the cell does not contain the origin.
+    vc16 = voronoicell_box((-1, -1, -1), (1, 1, 1))
+    cut_by_particle_position!(vc16, (0, 0, 1, -0.8))
+    @test isapprox(centroid(vc16), SVector(0.0, 0.0, -0.7); atol=1e-12)
+    n16 = normals(vc16)
+    # The new face (centroid z = -0.4) must point toward +z, away from the cell.
+    @test any(n -> n ≈ SVector(0.0, 0.0, 1.0), n16)
+    @test any(n -> n ≈ SVector(0.0, 0.0, -1.0), n16)
+    @test length(n16) == 6
+
+    # The orientation reference is the cell interior, not the origin: a cell far
+    # from the origin must still get outward normals on all faces.
+    vc16b = voronoicell_box((100, 0, 0), (102, 2, 2))
+    c16b = centroid(vc16b)
+    for (n, p) in zip(normals(vc16b), VoroPlusPlus.VoronoiFaces(vc16b))
+        @test dot(n, centroid(p) - c16b) > 0
+    end
 end

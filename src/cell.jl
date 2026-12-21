@@ -735,7 +735,7 @@ end
     @boundscheck if eachindex(offset) != OneTo(3)
         throw(DimensionMismatch("Offset for vertex positions must be a length-3 array or tuple"))
     end
-    dr = offset[1], offset[2], offset[3]
+    dr = SVector{3,Float64}(offset[1], offset[2], offset[3])
     vp_raw = __vertex_positions(vc)
     len = __cxxwrap_p(vc)
     @boundscheck if length(pos) != 3 * len
@@ -816,6 +816,28 @@ end
         vertex_positions!(pos, cell, offset...)
     end
     return reshape(pos, 3, :)
+end
+
+"""
+    vertex_barycenter(vc::AbstractVoronoiCell[, offset])
+
+Return the arithmetic mean of vertex positions of `vc` displaced by `offset` as
+    `SVector{3,Float64}`. For an invalid `CheckedVoronoiCell` return `offset`.
+"""
+function vertex_barycenter(vc::AbstractVoronoiCell, offset=SVector(0.0, 0.0, 0.0))
+    if eachindex(offset) != OneTo(3)
+        throw(DimensionMismatch("Offset for vertex positions must be a length-3 array or tuple"))
+    end
+    dr = SVector{3,Float64}(offset[1], offset[2], offset[3])
+    if_valid(vc, dr) do cell
+        vp_raw = __vertex_positions(cell)
+        len = __cxxwrap_p(cell)
+        com = SVector(0.0, 0.0, 0.0)
+        for k in 0:len-1
+            @views com += SVector{3,Float64}(vp_raw[4*k+1:4*k+3])
+        end
+        return 0.5 * com / len + dr
+    end
 end
 
 """
@@ -999,10 +1021,13 @@ function get_normals!(v::AbstractVector, vc::VoronoiCell)
     nu = UnsafeIndexable(__get_nu(vc))
     ed = UnsafeIndexable(__get_ed(vc))
     pts = UnsafeIndexable(__cxxwrap_pts(vc))
+    # `__compute_normal!` builds its face centroid from the raw (doubled) vertex
+    # storage, so the reference point must be doubled to the same scale.
+    ref = 2 .* vertex_barycenter(vc)
     for i in one(p)+true:p, j in OneTo(nu[i])
         k = ed[i, j] + true
         if k > zero(k)
-            nrm = __compute_normal!(ed, nu, pts, i, j, k, tol)
+            nrm = __compute_normal!(ed, nu, pts, i, j, k, ref, tol)
             __append_normal!(v, nrm)
         end
     end
@@ -1010,7 +1035,7 @@ function get_normals!(v::AbstractVector, vc::VoronoiCell)
     return v
 end
 
-function __compute_normal!(ed, nu, pts, i, j, k, tol)
+function __compute_normal!(ed, nu, pts, i, j, k, ref, tol)
     ed[i, j] = -k
     l = __cycle_up(nu, ed[i, nu[i]+j]+true, k)
     n_ed = one(k)
@@ -1030,16 +1055,24 @@ function __compute_normal!(ed, nu, pts, i, j, k, tol)
         k = m
         k == i && break
     end
-    return __finish_normal(S, com, tol)
+    return __finish_normal(S, com, ref, tol)
 end
 
-function __finish_normal(S::Hermitian, com::SVector{3,Float64}, tol::Real)
+# `ref` is the interior reference point used to orient the normal outward. It must
+# be expressed in the same coordinate scale as `com` (raw/doubled for the cell.jl
+# path built from `pts`; true coordinates for the `Polygon` path in faces.jl).
+function __finish_normal(
+    S::Hermitian,
+    com::SVector{3,Float64},
+    ref::SVector{3,Float64},
+    tol::Real
+)
     vals, vecs = eigen(S)
 
     # Check threshold for numerical planarity
     if vals[1] < tol && 1.0 - vals[1] / vals[2] > tol
         nrm = vecs[:, 1]
-        if dot(nrm, com) < 0
+        if dot(nrm, com - ref) < 0
             nrm = -nrm
         end
         return SVector{3,Float64}(nrm)

@@ -157,4 +157,19 @@
     @test @inferred(normal(p1)) isa SVector{3,Float64}
     @test @inferred(area(p1)) isa Float64
     @test @inferred(centroid(p1)) isa SVector{3,Float64}
+
+    # .known_issues #16 regression: `normal` must orient outward for a cell that
+    # does not contain the origin (orientation reference is the cell interior).
+    vc_far = voronoicell_box((100.0, 0.0, 0.0), (102.0, 2.0, 2.0))
+    c_far = centroid(vc_far)
+    vf_far = VoroPlusPlus.VoronoiFaces(vc_far)
+    @test all(dot(normal(p), centroid(p) - c_far) > 0 for p in vf_far)
+    @test all(isapprox(normal(p), n; atol=1e-10) for (p, n) in zip(vf_far, normals(vc_far)))
+
+    # A manually cut (neighbor-0) face far from the origin must also orient outward.
+    vc_shift = voronoicell_box((-1.0, -1.0, -1.0), (1.0, 1.0, 1.0))
+    cut_by_particle_position!(vc_shift, (0.0, 0.0, 1.0, -0.8))
+    for p in VoroPlusPlus.VoronoiFaces(vc_shift)
+        face_neighbor(p) == 0 && @test isapprox(normal(p), SVector(0.0, 0.0, 1.0))
+    end
 end
