@@ -17,6 +17,7 @@ makedocs(;
         "Walls" => "walls.md",
         "Iteration over container" => "iteration.md",
         "Natural-neighbor interpolation" => "interpolation.md",
+        "Parallelization" => "parallel.md",
         "Low-level API" => "low_level.md",
         "Release Notes" => "release-notes.md"
     ],

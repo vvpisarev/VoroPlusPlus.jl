@@ -19,6 +19,19 @@ from Voro++ with an ordering object.
 VoroPlusPlus.Tessellation
 ```
 
+## Thread safety
+
+A `Tessellation` (and the raw container it wraps) embeds a single mutable
+    `voro_compute` search object. It must not be mutated or used for cell computation
+    concurrently from multiple tasks. In particular, iteration, `compute_cell!`,
+    `compute_ghost_cell!`, and `empty!` are not thread-safe on a shared
+    container/tessellation, even if each task uses its own `VoronoiCell` and loop
+    iterator. Use one container/tessellation, cell, and iterator per thread.
+
+For thread-parallel analysis, use the features listed on the
+    [Parallelization](@ref) page instead of sharing a sequential tessellation between
+    tasks.
+
 ## Creating a tessellation over pre-specified points
 
 ### Pass coordinates as array
@@ -106,6 +119,18 @@ nearest_particle
 
 ```@docs
 add_point!
+```
+
+## Clearing a tessellation
+
+```@docs
+Base.empty!(::Union{VoroPlusPlus.Tessellation,VoroPlusPlus.AbstractContainer})
+```
+
+## Timing cell computation
+
+```@docs
+VoroPlusPlus.compute_all_cells
 ```
 
 ## Output data to a file or IO stream

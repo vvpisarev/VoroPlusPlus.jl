@@ -20,6 +20,14 @@ Iteration over a container produces `CheckedVoronoiCell` objects which contain a
 The object without the boolean flag is obtained as `checked_cell[]` without transfering the 
     ownership or as `take!(checked_cell)` with transfering the ownership.
 
+```@docs
+Base.isvalid(::VoroPlusPlus.CheckedVoronoiCell)
+
+Base.getindex(::VoroPlusPlus.CheckedVoronoiCell)
+
+Base.take!(::VoroPlusPlus.CheckedVoronoiCell)
+```
+
 ## Conditional computation of properties
 
 To avoid explicit validity flag check, there is an utility function `if_valid` which allows 
@@ -181,6 +189,8 @@ face_neighbor
 normal
 
 area
+
+Base.empty!(::VoroPlusPlus.VoronoiFaces)
 ```
 
 `vertex_positions(vf::VoronoiFaces)` returns the stored vertex positions and
